@@ -1,21 +1,56 @@
-MIT License
+maskguard — Proprietary License
 
-Copyright (c) 2026 Nikita
+Copyright (c) 2026 Nikita. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+This software, including its source code, documentation, detection rules and
+the mask pad page (together, the "Software"), is owned by Nikita (the
+"Author") and is protected by copyright law. The Software is licensed, not
+sold. Making the source code publicly viewable does not place it in the public
+domain and does not grant any rights except those stated below.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. Permitted use
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+   You may install and run the Software, unmodified, as a plugin for Claude
+   (Claude Code and the Claude apps), for your own personal or internal
+   business use, obtained from the Claude plugin directory or from the
+   Author's official repository (github.com/niiutaa/maskguard). You may make
+   the copies that installing and running it automatically requires.
+
+2. Restrictions
+
+   Except as permitted in section 1, or with the Author's prior written
+   permission, you may not:
+   a. copy, modify, adapt, translate or create derivative works of the
+      Software or any part of it;
+   b. distribute, publish, sublicense, sell, rent, lend or otherwise make the
+      Software or any part of it available to others, including as part of
+      another product, plugin or service;
+   c. remove or alter any copyright notice or this license.
+
+3. Plugin directory
+
+   The Author permits Anthropic and the operators of the platform that hosts
+   the Software to copy, scan, review, store and distribute the Software, in
+   unmodified form, for the purpose of listing it and delivering it to users.
+
+4. No warranty
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. The Software reduces,
+   but does not guarantee to prevent, the exposure of personal or confidential
+   data.
+
+5. Limitation of liability
+
+   IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+   FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
+
+6. Termination
+
+   This license ends automatically if you break any of its terms. You must
+   then stop using the Software and delete all copies.
+
+For any other use, including commercial redistribution or modification,
+contact the Author through github.com/niiutaa.

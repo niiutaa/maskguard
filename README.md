@@ -229,3 +229,7 @@ tests/             detectors, hypothesis round-trip, streaming splits, proxy int
 ```
 
 Run the tests with `.venv/bin/python -m pytest -q`.
+
+## License
+
+Proprietary. Copyright (c) 2026 Nikita. All rights reserved. You may install and use maskguard as a Claude plugin for your own personal or internal business use; copying, modifying or redistributing it is not allowed without written permission. See [LICENSE](LICENSE).
