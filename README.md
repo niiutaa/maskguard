@@ -77,7 +77,7 @@ Plugins can't change what you type in Chat, so maskguard gives you the **mask pa
 2. Press **Copy masked text** and paste it into Chat.
 3. Paste Claude's reply into **Read Claude's reply** to see it with your real values.
 
-The pad uses the same detection rules as the plugin, runs entirely in the page and saves nothing: closing it forgets the values. The same file is in the plugin as `pad/maskpad.html` if you'd rather open it from disk.
+The pad uses the same detection rules as the plugin, runs entirely in the page and sends nothing anywhere. To let you switch to Claude and come back (handy on a phone), it remembers the real values in your browser on that device for 24 hours; untick "Remember real values" or press "Forget now" to keep them only while the page is open. On a phone it shows two steps, Mask my text and Read reply, with a bar at the bottom to switch. The same file is in the plugin as `pad/maskpad.html` if you'd rather open it from disk.
 
 ## Full automatic mode: the proxy (optional)
 

@@ -57,6 +57,24 @@ td.t{color:var(--soft);font-size:13px;white-space:nowrap}
 .toast.on{opacity:1}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
 .foot{color:var(--soft);font-size:14px}
+.keep{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--soft)}
+.keep label{display:inline-flex;gap:8px;align-items:center;cursor:pointer;color:var(--ink)}
+.keep input{width:18px;height:18px;accent-color:var(--mint)}
+.keep button{min-height:36px;font-size:14px}
+.note{font-size:14px;color:var(--ink);background:var(--mintbg);border-radius:10px;padding:8px 12px;margin:0}
+.note.warn{background:var(--amberbg);color:var(--amber)}
+.steps{display:none}
+@media(max-width:760px){
+ .band{padding-bottom:96px}
+ .steps{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:5;gap:8px;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
+ .steps button{flex:1}
+ .steps button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+ body[data-step=mask] .step-read,body[data-step=read] .step-mask{display:none}
+ body[data-step=read] .lede,body[data-step=read] .safe{display:none}
+ .grid{margin-top:14px;gap:14px}
+ textarea,.proof{min-height:160px}
+ .toast{bottom:88px}
+}
 .foot ul{margin:6px 0 0;padding-left:20px}
 </style>
 </head>
@@ -64,10 +82,10 @@ td.t{color:var(--soft);font-size:13px;white-space:nowrap}
 <div class="band"><div class="wrap">
   <h1>Mask pad</h1>
   <p class="lede">Write or paste your message. Personal details are swapped for placeholders before you copy it into Claude. Paste Claude's reply below to read it with the real values back.</p>
-  <span class="safe">🔒 Runs only in this page. Nothing you type is sent anywhere or saved.</span>
+  <span class="safe">🔒 Runs only in this page. Nothing you type is sent anywhere.</span>
 
   <div class="grid">
-    <section class="card" aria-labelledby="h-in">
+    <section class="card step-mask" aria-labelledby="h-in">
       <div class="head"><h2 id="h-in">1. Your text</h2><span class="hint" id="sample-note">Sample text, replace it with yours</span></div>
       <textarea id="src" spellcheck="false" aria-label="Your text"></textarea>
       <div class="row">
@@ -76,7 +94,7 @@ td.t{color:var(--soft);font-size:13px;white-space:nowrap}
       </div>
     </section>
 
-    <section class="card" aria-labelledby="h-out">
+    <section class="card step-mask" aria-labelledby="h-out">
       <div class="head"><h2 id="h-out">2. What Claude will see</h2><span class="hint" id="count"></span></div>
       <div class="proof" id="proof" aria-live="polite"></div>
       <div class="row"><button class="main" id="copy-masked" type="button">Copy masked text</button><span class="hint">Click a placeholder to keep that value as it is.</span></div>
@@ -84,7 +102,7 @@ td.t{color:var(--soft);font-size:13px;white-space:nowrap}
   </div>
 
   <div class="grid">
-    <section class="card" aria-labelledby="h-subs">
+    <section class="card step-mask" aria-labelledby="h-subs">
       <h2 id="h-subs">Substitutions</h2>
       <div class="scroll"><table><thead><tr><th>Your value</th><th>Placeholder</th><th>Type</th></tr></thead><tbody id="subs"></tbody></table></div>
       <div id="subs-empty" class="empty">Nothing to mask yet.</div>
@@ -93,23 +111,30 @@ td.t{color:var(--soft);font-size:13px;white-space:nowrap}
       <div><p class="hint">Kept as is:</p><div class="chips" id="allows"></div></div>
     </section>
 
-    <section class="card" aria-labelledby="h-back">
+    <section class="card step-read" aria-labelledby="h-back">
       <h2 id="h-back">3. Read Claude's reply</h2>
+      <p class="note" id="keep-note"></p>
+      <div class="row"><button id="paste-reply" type="button">Paste reply</button><span class="hint">or paste into the box below</span></div>
       <textarea id="reply" spellcheck="false" style="min-height:140px" placeholder="Paste Claude's reply here" aria-label="Claude's reply"></textarea>
       <div class="proof" id="restored" style="min-height:120px"></div>
       <div class="row"><button id="copy-restored" type="button">Copy with real values</button><span class="hint" id="restore-note"></span></div>
+      <div class="keep"><label><input type="checkbox" id="remember"> Remember real values on this device for 24 hours</label><button id="forget" type="button">Forget now</button></div>
     </section>
   </div>
 
   <div class="foot">
     <p><strong>How this works.</strong> Detection runs in your browser with the same rules as the maskguard plugin: emails, phone numbers, card numbers (checked with Luhn), IBANs, US SSNs, UK National Insurance and other ID numbers, passports, IP addresses, street addresses, API keys, tokens, passwords, private keys and other secrets, plus anything you add to "Always mask".</p>
     <ul>
-      <li>The same value always gets the same placeholder while this page is open, so replies can be restored. Closing or reloading the page forgets them.</li>
+      <li>The same value always gets the same placeholder, so replies can be restored. With "Remember real values" on, the page keeps them in this browser on this device only, for 24 hours, so you can switch to Claude and come back (handy on a phone). Turn it off, or press "Forget now", and closing the page forgets them.</li>
       <li>Names and companies aren't detected automatically; add them with "Always mask" or select them and press "Mask selected text".</li>
       <li>Detectors miss things. Read the proof before you copy it.</li>
     </ul>
   </div>
 </div></div>
+<nav class="steps" role="tablist" aria-label="Steps">
+  <button type="button" role="tab" id="tab-mask" data-step="mask">1 · Mask my text</button>
+  <button type="button" role="tab" id="tab-read" data-step="read">2 · Read reply</button>
+</nav>
 <div class="toast" id="toast" role="status"></div>
 
 <script>
@@ -339,23 +364,78 @@ async function copy(text, label) {
   try { await navigator.clipboard.writeText(text); toast(label); }
   catch { const ta = document.createElement("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.append(ta); ta.select(); let ok = false; try { ok = document.execCommand("copy"); } catch {} ta.remove(); toast(ok ? label : "Couldn't copy: select the text and copy it yourself"); }
 }
-$("src").addEventListener("input", () => { $("sample-note").hidden = true; renderMask(); });
+$("src").addEventListener("input", () => { leaveSample(); $("sample-note").hidden = true; renderMask(); });
 $("reply").addEventListener("input", renderRestore);
-$("proof").addEventListener("click", e => { const b = e.target.closest(".ph"); if (!b) return; S.allow.add(b.dataset.v.toLowerCase()); S.terms.delete(b.dataset.v.toLowerCase()); renderMask(); toast("“" + b.dataset.v + "” will be kept as it is"); });
-$("copy-masked").onclick = () => { commit(); renderRestore(); copy(lastMasked, "Masked text copied. Paste it into Claude."); };
+$("proof").addEventListener("click", e => { const b = e.target.closest(".ph"); if (!b) return; S.allow.add(b.dataset.v.toLowerCase()); S.terms.delete(b.dataset.v.toLowerCase()); renderMask(); save(); toast("“" + b.dataset.v + "” will be kept as it is"); });
+const KEY = "maskpad.v1", PREF = "maskpad.remember", DAY = 24 * 3600 * 1000;
+const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } },
+  del(k) { try { localStorage.removeItem(k); } catch {} } };
+const canStore = store.set("maskpad.test", "1") && (store.del("maskpad.test"), true);
+let remember = canStore && store.get(PREF) !== "0", sample = true;
+function save() {
+  if (!remember || sample) return;
+  store.set(KEY, JSON.stringify({ at: Date.now(), byValue: [...S.byValue], count: S.count, terms: [...S.terms], allow: [...S.allow] }));
+}
+function loadSaved() {
+  let d; try { d = JSON.parse(store.get(KEY) || "null"); } catch { d = null; }
+  if (!d || !(Date.now() - d.at < DAY)) { store.del(KEY); return false; }
+  S.byValue = new Map(d.byValue); S.byPh = new Map(d.byValue.map(([v, p]) => [p, v]));
+  S.count = d.count || {}; S.terms = new Map(d.terms); S.allow = new Set(d.allow);
+  return S.byValue.size > 0;
+}
+function keepNote() {
+  const n = $("keep-note"), k = sample ? 0 : S.byValue.size;
+  n.classList.toggle("warn", !remember);
+  $("remember").disabled = !canStore;
+  n.textContent = !canStore ? "This browser doesn't allow the page to remember values. Keep this tab open until you paste Claude's reply." : remember
+    ? (k ? `${k} real value${k > 1 ? "s" : ""} remembered on this device for 24 hours. You can switch to Claude and come back.` : "Real values you mask are remembered on this device for 24 hours, so you can switch to Claude and come back.")
+    : "Keep this tab open until you paste Claude's reply: closing it forgets the real values.";
+  $("remember").checked = remember;
+}
+const phone = matchMedia("(max-width:760px)");
+function step(name) {
+  document.body.dataset.step = name;
+  for (const b of document.querySelectorAll(".steps button")) b.setAttribute("aria-selected", b.dataset.step === name);
+  if (phone.matches) scrollTo(0, 0);
+}
+for (const b of document.querySelectorAll(".steps button")) b.onclick = () => step(b.dataset.step);
+$("remember").onchange = e => { remember = e.target.checked; store.set(PREF, remember ? "1" : "0"); if (remember) save(); else store.del(KEY); keepNote(); };
+$("forget").onclick = () => {
+  store.del(KEY); S.byValue = new Map(); S.byPh = new Map(); S.count = {}; tent = new Map(); tentCount = {};
+  $("src").value = ""; $("reply").value = ""; sample = false; renderMask(); renderRestore(); renderChips(); keepNote(); toast("Real values forgotten");
+};
+// The opening sample is a demo: its values are never remembered.
+function leaveSample() {
+  if (!sample) return; sample = false;
+  S.byValue = new Map(); S.byPh = new Map(); S.count = {}; S.terms.delete("maria lopez");
+  if ($("reply").value.startsWith("Here's a draft:")) $("reply").value = "";
+  renderRestore(); renderChips(); keepNote();
+}
+$("paste-reply").onclick = async () => {
+  try { const t = await navigator.clipboard.readText(); if (!t) throw 0; $("reply").value = t; renderRestore(); toast("Reply pasted"); }
+  catch { $("reply").focus(); toast("Tap the box and paste the reply there"); }
+};
+$("copy-masked").onclick = () => { commit(); save(); renderRestore(); keepNote(); copy(lastMasked, "Masked text copied. Paste it into Claude, then come back to read the reply."); if (phone.matches) step("read"); };
 $("copy-restored").onclick = () => copy(lastRestored, "Reply copied with real values.");
-$("clear").onclick = () => { $("src").value = ""; $("reply").value = ""; $("sample-note").hidden = true; renderMask(); $("src").focus(); };
-function addTerm(raw) { const t = raw.trim(); if (!t) return; S.terms.set(t.toLowerCase(), "CUSTOM"); S.allow.delete(t.toLowerCase()); renderMask(); toast("“" + t + "” will always be masked"); }
+$("clear").onclick = () => { leaveSample(); $("src").value = ""; $("reply").value = ""; $("sample-note").hidden = true; renderMask(); $("src").focus(); };
+function addTerm(raw) { const t = raw.trim(); if (!t) return; S.terms.set(t.toLowerCase(), "CUSTOM"); S.allow.delete(t.toLowerCase()); renderMask(); save(); toast("“" + t + "” will always be masked"); }
 $("add-term").onclick = () => { addTerm($("term").value); $("term").value = ""; };
 $("term").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("add-term").click(); } });
 $("mask-sel").onclick = () => { const ta = $("src"), sel = ta.value.slice(ta.selectionStart, ta.selectionEnd); if (sel.trim()) addTerm(sel); else toast("Select some text in “Your text” first"); };
 
+// Values remembered from an earlier visit: open on the reply step, ready to paste.
+if (remember && loadSaved()) {
+  sample = false; $("sample-note").hidden = true; renderMask(); renderRestore(); keepNote();
+  step("read");
+} else {
 // Open mid-use with a marked sample, so the page shows what it does.
 $("src").value = SAMPLE;
 S.terms.set("maria lopez", "PERSON");
 renderMask(); commit();
 $("reply").value = "Here's a draft:\n\nDear <<PERSON_1>>,\nI'm sorry you were charged twice on your card ending <<CREDIT_CARD_1>>. We've refunded the duplicate payment for order 88231. If you have questions, reply to this email or call us.\n";
-renderRestore();
+renderRestore(); keepNote(); step("mask");
+}
 }
 </script>
 </body>
