@@ -15,16 +15,6 @@
     "proxy",
     "security"
   ],
-  "network": {
-    "hosts": [
-      "127.0.0.1",
-      "api.anthropic.com",
-      "api.openai.com",
-      "pypi.org",
-      "files.pythonhosted.org",
-      "github.com"
-    ]
-  },
   "homepage": "https://github.com/niiutaa/maskguard",
   "repository": "https://github.com/niiutaa/maskguard"
 }

@@ -348,6 +348,10 @@ def run_local_command(prompt: str, sid: str) -> str:
         except (Unavailable, OSError, ValueError) as e:
             out = f"maskguard is not available: {e}"
         return out[:MAX_REASON]
+    if cmd in PROXY_COMMANDS and not (ROOT / "scripts" / "maskguard").exists():
+        return (f"/maskguard:{cmd} belongs to the terminal proxy, which this edition doesn't include. "
+                "In the Code tab maskguard already masks automatically; see /maskguard:help. "
+                "The full edition with the proxy: github.com/niiutaa/maskguard")
     if cmd == "setup":  # pip can take minutes: run detached, report where to look
         HOME.mkdir(parents=True, exist_ok=True)
         log = open(HOME / "setup.log", "w")

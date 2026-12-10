@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'">
+<title>maskguard mask pad</title>
+<meta name="claude:search" content="A privacy mask pad: type or paste text, and personal details such as emails, phone numbers, card numbers and passwords are replaced with placeholders like <<EMAIL_1>>, highlighted, ready to copy into a chat. Paste the reply back to see the real values restored. Works entirely in the page; nothing is sent anywhere. Also called a redaction tool or PII masker.">
+<style>
+/* VOICE work: a calm, exact privacy tool
+   IDEA a redaction proof sheet: your draft on the left, the redacted proof on the right
+   PICTURE the live proof, every substitution set as a coloured placeholder chip
+   COLOUR white / night navy ground, navy ink, mint for protected, one amber for "missed?" actions
+   TYPE system UI for text, a monospace for placeholders
+   LAYOUT laptop: draft | proof side by side, substitutions under the proof; phone: draft, proof, list stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121826);--ink:light-dark(#1c2434,#e6edf5);--soft:light-dark(#5a6475,#9aa6b8);--line:light-dark(#dfe3ea,#2a3346);--panel:light-dark(#f6f8fa,#182033);--mint:light-dark(#11866a,#5fd6b3);--mintbg:light-dark(#dff6ee,#163a33);--amber:light-dark(#9a5b00,#ffc266);--amberbg:light-dark(#fff1d6,#3b2c12);--off:light-dark(#eceff3,#263048)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;letter-spacing:-.02em;margin:0 0 6px}
+h2{font-size:20px;margin:0 0 10px;letter-spacing:-.01em}
+.lede{color:var(--soft);margin:0;max-width:70ch}
+.safe{display:inline-flex;gap:8px;align-items:center;margin-top:12px;padding:6px 12px;border-radius:999px;background:var(--mintbg);color:var(--mint);font-size:14px;font-weight:600}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;margin-top:22px}
+@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.head h2{margin:0}
+.hint{color:var(--soft);font-size:14px;margin:0}
+textarea{width:100%;min-height:240px;resize:vertical;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px}
+textarea:focus,button:focus-visible,input:focus{outline:3px solid color-mix(in srgb,var(--mint) 45%,transparent);outline-offset:1px}
+.proof{min-height:240px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.ph{font:600 14px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--mintbg);color:var(--mint);border-radius:6px;padding:1px 5px;cursor:pointer;border:0;min-height:0;vertical-align:baseline}
+.ph:hover{outline:2px solid var(--mint)}
+.real{background:var(--amberbg);color:var(--amber);border-radius:6px;padding:1px 4px;font-weight:600}
+.unk{background:var(--off);border-radius:6px;padding:1px 4px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{font:inherit;font-size:15px;font-weight:600;line-height:1;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.main{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:disabled{opacity:.45;cursor:default}
+button:not(:disabled):hover{border-color:var(--mint)}
+input[type=text]{font:inherit;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);flex:1 1 180px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;color:var(--soft);font-weight:500;font-size:13px;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+td.p{white-space:nowrap;font:600 14px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mint)}
+td.t{color:var(--soft);font-size:13px;white-space:nowrap}
+.scroll{overflow-x:auto}
+.empty{color:var(--soft);font-size:14px;padding:8px 0}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:4px 6px 4px 12px;font-size:14px}
+.chip button{min-height:28px;padding:0 8px;border-radius:999px;font-size:13px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:15px;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.on{opacity:1}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+.foot{color:var(--soft);font-size:14px}
+.foot ul{margin:6px 0 0;padding-left:20px}
+</style>
+</head>
+<body>
+<div class="band"><div class="wrap">
+  <h1>Mask pad</h1>
+  <p class="lede">Write or paste your message. Personal details are swapped for placeholders before you copy it into Claude. Paste Claude's reply below to read it with the real values back.</p>
+  <span class="safe">🔒 Runs only in this page. Nothing you type is sent anywhere or saved.</span>
+
+  <div class="grid">
+    <section class="card" aria-labelledby="h-in">
+      <div class="head"><h2 id="h-in">1. Your text</h2><span class="hint" id="sample-note">Sample text, replace it with yours</span></div>
+      <textarea id="src" spellcheck="false" aria-label="Your text"></textarea>
+      <div class="row">
+        <button id="mask-sel" type="button" title="Select text above first">Mask selected text</button>
+        <button id="clear" type="button">Clear</button>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="h-out">
+      <div class="head"><h2 id="h-out">2. What Claude will see</h2><span class="hint" id="count"></span></div>
+      <div class="proof" id="proof" aria-live="polite"></div>
+      <div class="row"><button class="main" id="copy-masked" type="button">Copy masked text</button><span class="hint">Click a placeholder to keep that value as it is.</span></div>
+    </section>
+  </div>
+
+  <div class="grid">
+    <section class="card" aria-labelledby="h-subs">
+      <h2 id="h-subs">Substitutions</h2>
+      <div class="scroll"><table><thead><tr><th>Your value</th><th>Placeholder</th><th>Type</th></tr></thead><tbody id="subs"></tbody></table></div>
+      <div id="subs-empty" class="empty">Nothing to mask yet.</div>
+      <div class="row"><input type="text" id="term" placeholder="Always mask this (a name, a project…)" aria-label="Always mask this text"><button id="add-term" type="button">Always mask</button></div>
+      <div><p class="hint">Always masked:</p><div class="chips" id="terms"></div></div>
+      <div><p class="hint">Kept as is:</p><div class="chips" id="allows"></div></div>
+    </section>
+
+    <section class="card" aria-labelledby="h-back">
+      <h2 id="h-back">3. Read Claude's reply</h2>
+      <textarea id="reply" spellcheck="false" style="min-height:140px" placeholder="Paste Claude's reply here" aria-label="Claude's reply"></textarea>
+      <div class="proof" id="restored" style="min-height:120px"></div>
+      <div class="row"><button id="copy-restored" type="button">Copy with real values</button><span class="hint" id="restore-note"></span></div>
+    </section>
+  </div>
+
+  <div class="foot">
+    <p><strong>How this works.</strong> Detection runs in your browser with the same rules as the maskguard plugin: emails, phone numbers, card numbers (checked with Luhn), IBANs, US SSNs, UK National Insurance and other ID numbers, passports, IP addresses, street addresses, API keys, tokens, passwords, private keys and other secrets, plus anything you add to "Always mask".</p>
+    <ul>
+      <li>The same value always gets the same placeholder while this page is open, so replies can be restored. Closing or reloading the page forgets them.</li>
+      <li>Names and companies aren't detected automatically; add them with "Always mask" or select them and press "Mask selected text".</li>
+      <li>Detectors miss things. Read the proof before you copy it.</li>
+    </ul>
+  </div>
+</div></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const SAMPLE = "Hi Claude, please draft a polite reply to Maria Lopez (maria.lopez@example.com, +1 415 555 0134).\nShe was charged twice on card 4111 1111 1111 1111 for order 88231.\nOur staging login is admin / DB_PASSWORD=hunter2-Prod-9931, don't mention it.";
+
+// ---------- validators ----------
+const luhn = d => { let s = 0, alt = false; for (let i = d.length - 1; i >= 0; i--) { let x = +d[i]; if (alt) { x *= 2; if (x > 9) x -= 9; } s += x; alt = !alt; } return s % 10 === 0; };
+const ibanOk = raw => { const s = raw.replace(/ /g, "").toUpperCase(); if (s.length < 15 || s.length > 34 || !/^[A-Z]{2}\d{2}/.test(s)) return false;
+  const r = s.slice(4) + s.slice(0, 4); let m = 0; for (const c of r) { const v = parseInt(c, 36); for (const ch of String(v)) m = (m * 10 + +ch) % 97; } return m === 1; };
+const shannon = s => { const c = {}; for (const ch of s) c[ch] = (c[ch] || 0) + 1; let h = 0; for (const k in c) { const p = c[k] / s.length; h -= p * Math.log2(p); } return h; };
+const ipv4Ok = s => !(s.startsWith("127.") || s === "0.0.0.0");
+const ipv6Ok = s => {
+  if ((s.match(/::/g) || []).length > 1) return false;
+  const [a, b] = s.includes("::") ? s.split("::") : [s, null];
+  const L = a ? a.split(":") : [], R = b ? b.split(":") : [];
+  if ([...L, ...R].some(g => !/^[0-9A-Fa-f]{1,4}$/.test(g))) return false;
+  const n = L.length + R.length; if (b === null ? n !== 8 : n > 7) return false;
+  const all = [...L, ...Array(8 - n).fill("0"), ...R].map(g => parseInt(g, 16));
+  return !(all.slice(0, 7).every(x => x === 0) && (all[7] === 1 || all[7] === 0));
+};
+const cls = c => /[a-z]/.test(c) ? 0 : /[A-Z]/.test(c) ? 1 : /\d/.test(c) ? 2 : 3;
+
+// ---------- detectors (ported from maskguard/detectors/patterns.py) ----------
+// JavaScript can't make part of a pattern case-insensitive like Python's (?i:…), so spell it out.
+const ci = p => p.replace(/[a-z]/g, c => `[${c}${c.toUpperCase()}]`);
+const NAME_STOP = new Set(["android", "anthropic", "api", "aws", "azure", "bash", "claude", "claude code", "cli", "css", "docker", "false", "fastapi", "gcp", "git", "github", "gitlab", "go", "html", "http", "https", "iban", "ios", "java", "javascript", "json", "jwt", "kubernetes", "linux", "macos", "mcp", "node", "none", "npm", "null", "openai", "pii", "pip", "pytest", "python", "react", "readme", "rust", "spacy", "sql", "sse", "ssn", "starlette", "todo", "toml", "true", "typescript", "ui", "url", "windows", "yaml"]);  // = maskguard/detectors/ner.py STOPLIST
+const NOT_SECRETS = new Set(["null","none","true","false","undefined","required","string","optional","changeme"]);
+const D = [
+  ["PRIVATE_KEY", /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----[\s\S]+?-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/g],
+  ["JWT", /(?<![\w-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g],
+  ["API_KEY", /(?<![\w-])(?:sk-ant-[A-Za-z0-9_-]{20,}|sk-(?:proj-)?[A-Za-z0-9_-]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,})(?![\w-])/g],
+  ["SECRET", /\b(?:[a-z0-9]+[_-])*(?:api[_-]?key|apikey|secret(?:[_-]?key)?|access[_-]?token|auth[_-]?token|token|access[_-]?key|password|passwd|pwd|client[_-]?secret)\b["']?[ \t]*[:=][ \t]*["']?([^\s"'`,;]{6,})/dgi,
+    v => !(NOT_SECRETS.has(v.toLowerCase()) || /^[A-Za-z_][A-Za-z_.]*$/.test(v) || /[()[\]{}<>$]/.test(v))],
+  ["SECRET", /\bbearer[ \t]+([A-Za-z0-9._~+/-]{16,}=*)/dgi],
+  ["URL_CREDENTIALS", /\b[a-zA-Z][a-zA-Z0-9+.-]{1,15}:\/\/([^\s\/:@]+:[^\s\/@]+@[^\s\/:?#]+)/dg],
+  ["EMAIL", /(?<![\w.+%-])[A-Za-z0-9](?:[A-Za-z0-9._%+-]{0,62}[A-Za-z0-9_%+-])?@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}(?![\w-])/g],
+  ["CREDIT_CARD", /(?<![\d.-])(?:\d[ -]?){12,18}\d(?![\d-])/g,
+    v => { const d = v.replace(/\D/g, ""); const seps = new Set(v.match(/[ -]/g) || []);
+      return d.length >= 13 && d.length <= 19 && "3456".includes(d[0]) && seps.size <= 1 && new Set(d).size > 1 && luhn(d); }],
+  ["IBAN", /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g, ibanOk],
+  ["SSN", /(?<![\d-])(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?![\d-])/g],
+  ["NATIONAL_ID", /\b(?!BG|GB|NK|KN|TN|NT|ZZ)[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z] ?\d{2} ?\d{2} ?\d{2} ?[A-D]\b/g],
+  ["NATIONAL_ID", new RegExp("\\b(" + ci("national[ _-]?id|id(?:entity)?[ _-]?(?:card[ _-]?)?(?:no|number)|identity[ _-]?card|tax[ _-]?id|tin|sin|nino|aadhaar|cpf|personnummer|bsn|personal[ _-]?(?:id|number|code)|document[ _-]?(?:no|number)|id") + ")\\b(?:[ \\t]*(?:[#:=(\\[.-]|(?:" + ci("is") + "|" + ci("no") + "|" + ci("number") + ")\\b)){0,4}[ \\t]*(?<v>[A-Z0-9][A-Z0-9 .-]{4,18}[A-Z0-9])\\b", "dg"),
+    (v, m) => (v.match(/\d/g) || []).length >= (m[1].toLowerCase() === "id" ? 5 : 1)],
+  ["PASSPORT", new RegExp(ci("passport") + "(?:[ \\t]*(?:" + ci("no") + "\\.?|" + ci("number") + "|" + ci("nr") + "\\.?|#))?[ \\t]*[:#]?[ \\t]*([A-Z0-9]{6,9})\\b", "dg"), v => /\d/.test(v)],
+  ["PHONE", /(?<![\w+])\+[1-9]\d{0,3}(?:[ .-]?\(?\d{1,4}\)?){2,6}(?!\w)/g, v => { const n = (v.match(/\d/g) || []).length; return n >= 8 && n <= 15; }],
+  ["PHONE", /(?<![\w.(-])(?:\(\d{3}\)\s?|\d{3}[ .-])\d{3}[ .-]\d{4}(?![\w-])(?!\.\d)/g],
+  ["IP", /(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?!\w)(?!\.\d)/g, ipv4Ok],
+  ["IP", /(?<![\w:.])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?![\w:])/g, v => v.split(":").filter(Boolean).length >= 2 && ipv6Ok(v)],
+  ["ADDRESS", /\b\d{1,5}[ \t]+(?:[A-Z][a-z]+\.?[ \t]+){1,4}(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Court|Ct|Way|Place|Pl|Terrace|Parkway|Pkwy|Square|Sq)\b\.?/g],
+  ["ADDRESS", /\bp\.?\s?o\.?\s+box[ \t]+\d{1,6}\b/gi],
+  ["PERSON", /(?:\b(?:[Mm]y|[Oo]ur) name(?:'s| is)|\bI am|\bI['\u2019]m|\b[Cc]all me|\b[Nn]ame:)[ \t]+([A-Z\u00c0-\u00de][a-z\u00df-\u024f]+(?:[- ][A-Z\u00c0-\u00de][a-z\u00df-\u024f]+){0,2})(?![\w\u00c0-\u024f])/dg,
+    v => !NAME_STOP.has(v.toLowerCase())],
+];
+// ---------- Russian identifiers: patterns generated from maskguard/detectors/patterns.py ----------
+const RU_INN_RE = new RegExp("(?<![А-Яа-яЁёA-Za-z])инн(?:[ \\t]*/[ \\t]*кпп)?[ \\t]*(?:[:№#=-]|N(?![А-Яа-яЁёA-Za-z]))?[ \\t]*(\\d{10}|\\d{12})(?:[ \\t]*/[ \\t]*(\\d{9}))?(?!\\d)", "dgi");
+const RU_KPP_RE = new RegExp("(?<![А-Яа-яЁёA-Za-z/])кпп[ \\t]*(?:[:№#=-]|N(?![А-Яа-яЁёA-Za-z]))?[ \\t]*(\\d{9})(?!\\d)", "dgi");
+const RU_OGRN_RE = new RegExp("(?<![А-Яа-яЁёA-Za-z])огрн(?:ип)?[ \\t]*(?:[:№#=-]|N(?![А-Яа-яЁёA-Za-z]))?[ \\t]*(\\d{13}|\\d{15})(?!\\d)", "dgi");
+const RU_SNILS_RE = new RegExp("(?<!\\d)(\\d{3}-\\d{3}-\\d{3}[ -]\\d{2})(?!\\d)", "dg");
+const RU_LABELLED_RE = new RegExp("(?<![А-Яа-яЁёA-Za-z])(?<label>бик|окпо|октмо|р/с|к/с|л/с|(?:расч[её]тн|корреспондентск|лицев)[а-яёa-z]*[ \\t]+сч[её]т[а-яёa-z]*|корр?\\.[ \\t]*сч[её]т[а-яёa-z]*|сч[её]т[ \\t]*№|регистрационн[а-яёa-z]*(?:[ \\t]+номер[а-яёa-z]*)?|рег\\.[ \\t]*(?:номер|№)|свидетельств[а-яёa-z]*(?:[ \\t]+[а-яёa-z]+){0,3}?[ \\t]+№)[ \\t]*(?:[:№#=-]|N(?![А-Яа-яЁёA-Za-z]))?[ \\t]*(\\d[\\d -]{2,30}\\d|\\d{3,})(?!\\d)", "dgi");
+const RU_PASSPORT_RE = new RegExp("паспорт[а-яёa-z]*(?:[ \\t]+гражданина[ \\t]+(?:рф|россии|российской[ \\t]+федерации))?[:,]?[ \\t]*(?:(?:серия|серии|сер\\.)[ \\t]*)?(\\d{2}[ \\t]?\\d{2})[ \\t,]*(?:(?:№|N|номер)[ \\t]*)?(\\d{6})(?!\\d)", "dgi");
+const RU_ORG_RE = new RegExp("(?<![А-Яа-яЁёA-Za-z])(?:(?:(?:публичное|непубличное|закрытое|открытое)[ \\t]+)?акционерное[ \\t]+общество|общество[ \\t]+с[ \\t]+ограниченной[ \\t]+ответственностью|(?:федеральное|государственное|муниципальное)[ \\t]+[а-яё \\t]{0,60}?предприятие|некоммерческая[ \\t]+организация|индивидуальный[ \\t]+предприниматель|ооо|ао|пао|зао|оао|нао|нко|фгуп|гуп|муп|ип|llc|jsc|ltd\\.?|inc\\.?|gmbh)[ \\t]*[\\\"“«„]([^\\\"”»“«\\n]{2,80})[\\\"”»“]", "dgi");
+const RU_FIO_RE = new RegExp("(?<![А-Яа-яЁё])([А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?[ \\t]+[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?[ \\t]+[А-ЯЁ][а-яё]+(?:ович|евич|ич|овна|евна|ична|инична)[ауеыо]?(?:м|й|ой)?)(?![а-яё])", "dg");
+const RU_INITIALS_RE = new RegExp("(?<![А-Яа-яЁё])([А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?[ \\t]+[А-ЯЁ]\\.[ \\t]?[А-ЯЁ]\\.|[А-ЯЁ]\\.[ \\t]?[А-ЯЁ]\\.[ \\t]?[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?)(?![а-яё])", "dg");
+const RU_NAME_INTRO_RE = new RegExp("(?:[Мм]еня[ \\t]+зовут|(?<![А-Яа-яЁё])[Яя][ \\t]*[—–-]|[Мм]о[её][ \\t]+(?:имя|ФИО|фио)[ \\t]*[:—–-]?)[ \\t]*([А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?(?:[ \\t]+[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?){0,2})(?![а-яё])", "dg");
+const RU_ADDRESS_RE = new RegExp("(?<![А-Яа-яЁёA-Za-z0-9])((?:(?:\\d{6}|[Рр]оссийская[ \\t]+[Фф]едерация|[Рр]оссия|РФ|[А-ЯЁ][А-Яа-яЁё-]+[ \\t]+(?:[Оо]бл\\.|[Оо]бласть|[Кк]рай|[Рр]-[Нн]|[Рр]айон|[Аа]втономный[ \\t]+[Оо]круг|АО)|(?:[Рр]есп\\.|[Рр]еспублика|[Гг]\\.[ \\t]*[Оо]\\.|[Гг]ородской[ \\t]+[Оо]круг|[Рр]-[Нн]|[Рр]айон|[Оо]бл\\.|[Оо]бласть)[ \\t]*[А-ЯЁA-Z0-9][А-Яа-яЁё0-9.-]*(?:[ \\t]+[А-ЯЁA-Z0-9][А-Яа-яЁё0-9.-]*)?|(?:[Гг]\\.|[Гг]ор\\.|[Гг]ород|[Пп]гт\\.?|[Пп]ос\\.|[Пп]\\.|[Пп]осёлок|[Пп]оселок|[Сс]\\.|[Сс]ело|[Дд]ер\\.|[Дд]еревня|[Сс]т-[Цц]а|[Сс]таница)[ \\t]*[А-ЯЁA-Z0-9][А-Яа-яЁё0-9.-]*(?:[ \\t]+[А-ЯЁA-Z0-9][А-Яа-яЁё0-9.-]*)?)[ \\t]*,[ \\t]*)*(?:(?:(?:[Уу]л\\.|[Уу]лица|[Пп]р-[Тт]|[Пп]р-[Кк]т|[Пп]росп\\.|[Пп]р\\.|[Пп]роспект|[Пп]ер\\.|[Пп]ереулок|[Нн]аб\\.|[Нн]абережная|[Шш]\\.|[Шш]оссе|[Бб]-[Рр]|[Бб]ул\\.|[Бб]ульвар|[Пп]л\\.|[Пп]лощадь|[Пп]роезд|[Пп]р-[Дд]|[Тт]уп\\.|[Тт]упик|[Аа]ллея|[Лл]иния|[Мм]кр\\.?|[Мм]крн\\.?|[Мм]икрорайон|[Кк]в-[Лл]|[Кк]вартал)[ \\t]*[А-ЯЁA-Z0-9][А-Яа-яЁё0-9.-]*(?:[ \\t]+[А-ЯЁA-Z0-9][А-Яа-яЁё0-9.-]*){0,3}?|[А-ЯЁA-Z0-9][А-Яа-яЁё0-9.-]*(?:[ \\t]+[А-ЯЁA-Z0-9][А-Яа-яЁё0-9.-]*){0,2}?[ \\t]+(?:[Уу]л\\.|[Уу]лица|[Пп]р-[Тт]|[Пп]р-[Кк]т|[Пп]росп\\.|[Пп]р\\.|[Пп]роспект|[Пп]ер\\.|[Пп]ереулок|[Нн]аб\\.|[Нн]абережная|[Шш]\\.|[Шш]оссе|[Бб]-[Рр]|[Бб]ул\\.|[Бб]ульвар|[Пп]л\\.|[Пп]лощадь|[Пп]роезд|[Пп]р-[Дд]|[Тт]уп\\.|[Тт]упик|[Аа]ллея|[Лл]иния|[Мм]кр\\.?|[Мм]крн\\.?|[Мм]икрорайон|[Кк]в-[Лл]|[Кк]вартал))(?:(?:[ \\t]*,[ \\t]*(?:(?:[Дд]\\.|[Дд]ом|[Вв]л\\.|[Вв]ладение)[ \\t]*)?|[ \\t]+(?:[Дд]\\.|[Дд]ом|[Вв]л\\.|[Вв]ладение)[ \\t]*)\\d{1,4}[А-Яа-яЁё]?(?:[/-]\\d{1,4}[А-Яа-яЁё]?)?(?!\\d|\\.\\d)|[ \\t]+\\d{1,4}[А-Яа-яЁё]?(?:[/-]\\d{1,4}[А-Яа-яЁё]?)?(?!\\d|\\.\\d)(?=[ \\t]*(?:[,.;:)\\n]|$)|[ \\t]*,?[ \\t]*(?:[Кк]орп\\.|[Кк]орпус|[Кк]\\.|[Сс]тр\\.|[Сс]троение|[Лл]ит\\.|[Лл]итера|[Кк]в\\.|[Кк]вартира|[Оо]ф\\.|[Оо]фис|[Пп]ом\\.|[Пп]омещение)(?![а-яё])))|(?:[Гг]\\.|[Гг]ор\\.|[Гг]ород|[Пп]гт\\.?|[Пп]ос\\.|[Пп]\\.|[Пп]осёлок|[Пп]оселок|[Сс]\\.|[Сс]ело|[Дд]ер\\.|[Дд]еревня|[Сс]т-[Цц]а|[Сс]таница)[ \\t]*[А-ЯЁA-Z0-9][А-Яа-яЁё0-9.-]*(?:[ \\t]+[А-ЯЁA-Z0-9][А-Яа-яЁё0-9.-]*)?[ \\t]*,[ \\t]*[А-ЯЁ][А-Яа-яЁё-]+(?:[ \\t]+[А-ЯЁ][А-Яа-яЁё-]+){0,2}?(?:[ \\t]*,[ \\t]*(?:(?:[Дд]\\.|[Дд]ом|[Вв]л\\.|[Вв]ладение)[ \\t]*)?|[ \\t]+(?:[Дд]\\.|[Дд]ом|[Вв]л\\.|[Вв]ладение)[ \\t]*)\\d{1,3}[А-Яа-яЁё]?(?:/\\d{1,3})?(?!\\d|\\.\\d)(?=[ \\t]*(?:[,.;:)\\n]|$)|[ \\t]*,?[ \\t]*(?:[Кк]орп\\.|[Кк]орпус|[Кк]\\.|[Сс]тр\\.|[Сс]троение|[Лл]ит\\.|[Лл]итера|[Кк]в\\.|[Кк]вартира|[Оо]ф\\.|[Оо]фис|[Пп]ом\\.|[Пп]омещение)(?![а-яё])))(?:[ \\t]*,?[ \\t]*(?:[Кк]орп\\.|[Кк]орпус|[Кк]\\.|[Сс]тр\\.|[Сс]троение|[Лл]ит\\.|[Лл]итера|[Лл]итер|[Кк]в\\.|[Кк]вартира|[Оо]ф\\.|[Оо]фис|[Пп]ом\\.|[Пп]омещение|[Кк]ом\\.|[Кк]омн\\.|[Кк]омната|[Ээ]т\\.|[Ээ]таж)(?![а-яё])[ \\t]*(?:№[ \\t]*)?[0-9А-Яа-яЁёA-Za-z][0-9А-Яа-яЁёA-Za-z-]*(?:/\\d+)?)*)", "dg");
+const LB_DOB_RE = new RegExp("(?<![А-Яа-яЁёA-Za-z0-9_])(?:born(?:[ \\t]+on)?|date[ \\t]+of[ \\t]+birth|d\\.?o\\.?b\\.?|birth[ \\t]*date|birthday|дата[ \\t]+рождения|родил(?:ся|ась)|д\\.[ \\t]*р\\.)[ \\t]*[:-]?[ \\t]*((?:\\d{1,2}[./-]\\d{1,2}[./-](?:\\d{4}|\\d{2})|\\d{4}-\\d{2}-\\d{2}|\\d{1,2}(?:st|nd|rd|th)?[ \\t]+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)\\.?,?[ \\t]+\\d{4}(?:[ \\t]*(?:г\\.|года))?|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)\\.?[ \\t]+\\d{1,2}(?:st|nd|rd|th)?,?[ \\t]+\\d{4})(?![А-Яа-яЁёA-Za-z0-9_]))", "dgi");
+const LB_EXPIRY_RE = new RegExp("(?<![А-Яа-яЁёA-Za-z0-9_])(?:exp(?:iry|iration|ires)?(?:[ \\t]+date)?|valid[ \\t]+(?:thru|through|until)|срок[ \\t]+действия)\\.?[ \\t]*[:-]?[ \\t]*(\\d{1,2}[ \\t]*/[ \\t]*(?:\\d{4}|\\d{2}))(?![\\d/])", "dgi");
+const LB_CVV_RE = new RegExp("(?<![А-Яа-яЁёA-Za-z0-9_])(?:cvv2?|cvc2?|cvn|csc|cid|security[ \\t]+code|card[ \\t]+code|cvv[ \\t]+code)(?![А-Яа-яЁёA-Za-z0-9_])[ \\t]*(?:is|[:=#-])?[ \\t]*(\\d{3,4})(?!\\d)", "dgi");
+const LB_CRED_RE = new RegExp("(?<![А-Яа-яЁёA-Za-z0-9_])(?<label>user[ \\t_-]?name|user[ \\t_-]?id|login|логин|имя[ \\t]+пользователя|password|passwd|pwd|passphrase|passcode|pin(?:[ \\t]+code)?|пароль|пин-?код)(?![А-Яа-яЁёA-Za-z0-9_])(?<sep>[ \\t]*(?:[:=]|is|-|—)?[ \\t]*)(?<q>[`\"'“”‘’]?)([^\\s`\\\"'“”‘’,;]{3,64})(?<q2>[`\"'“”‘’]?)", "dgi");
+const LB_ACCOUNT_RE = new RegExp("(?<![А-Яа-яЁёA-Za-z0-9_])(?:(?:bank[ \\t]+)?account|acct|a/c|счёт|счет)(?:[ \\t]+(?:number|no\\.?|nr\\.?|#|номер))?[ \\t]*[:#№-]?[ \\t]*(\\d[\\d -]{4,32}\\d)(?!\\d)", "dgi");
+const LB_CODE_RE = new RegExp("(?<![А-Яа-яЁёA-Za-z0-9_])(?:(?:launch|access|secret|verification|confirmation|security|activation|promo|door|alarm|one-time|otp)[ \\t]+code|otp|код(?:[ \\t]+(?:доступа|подтверждения))?)(?![А-Яа-яЁёA-Za-z0-9_])[ \\t]*(?:is|[:=-]|—)[ \\t]*[`\"'“”‘’]?([A-Za-z0-9][A-Za-z0-9-]{3,40})[`\"'“”‘’]?", "dgi");
+const CRED_STOP = new Set(["above", "and", "and/or", "attempt", "attempts", "below", "button", "change", "changed", "changeme", "completely", "credentials", "details", "expired", "expires", "failed", "fails", "false", "field", "fields", "flow", "for", "form", "from", "hash", "hashes", "here", "incorrect", "into", "invalid", "length", "link", "manager", "managers", "my", "none", "null", "only", "optional", "our", "page", "policy", "protected", "required", "reset", "same", "screen", "strength", "string", "that", "the", "there", "this", "token", "tokens", "true", "undefined", "using", "via", "with", "without", "wrong", "your"]);  // = patterns.py CRED_STOP
+function snilsOk(d) {
+  if (d.length !== 11 || new Set(d.slice(0, 9)).size === 1) return false;
+  let t = 0; for (let i = 0; i < 9; i++) t += +d[i] * (9 - i);
+  const cs = t < 100 ? t : (t === 100 || t === 101 ? 0 : t % 101 % 100);
+  return cs === +d.slice(9);
+}
+function ruDetect(t, out, base) {
+  const add = (s, e, type, k) => out.push({ s, e, type, pri: base + k });
+  const g = (m, i) => m.indices[i];
+  for (const m of t.matchAll(RU_INN_RE)) { add(...g(m, 1), "TAX_ID", 0); if (m[2]) add(...g(m, 2), "TAX_ID", 0); }
+  for (const m of t.matchAll(RU_KPP_RE)) add(...g(m, 1), "TAX_ID", 0);
+  for (const m of t.matchAll(RU_OGRN_RE)) add(...g(m, 1), "REG_NUMBER", 0);
+  for (const m of t.matchAll(RU_SNILS_RE)) if (snilsOk(m[1].replace(/\D/g, ""))) add(...g(m, 1), "NATIONAL_ID", 0);
+  for (const m of t.matchAll(RU_LABELLED_RE)) {
+    const l = m.groups.label.toLowerCase();
+    add(...g(m, 2), l.includes("сч") || l.includes("/с") ? "BANK_ACCOUNT" : l === "бик" ? "BANK_CODE" : "REG_NUMBER", 0);
+  }
+  for (const m of t.matchAll(RU_PASSPORT_RE)) add(g(m, 1)[0], g(m, 2)[1], "PASSPORT", 0);
+  for (const m of t.matchAll(RU_ORG_RE)) {
+    const raw = m[1], name = raw.trim(); if (!name) continue;
+    const s = g(m, 1)[0] + (raw.length - raw.trimStart().length); add(s, s + name.length, "ORGANIZATION", 1);
+  }
+  for (const m of t.matchAll(RU_ADDRESS_RE)) add(...g(m, 1), "ADDRESS", 3);
+  // values announced by a label (patterns.py labelled())
+  for (const m of t.matchAll(LB_DOB_RE)) add(...g(m, 1), "DATE_OF_BIRTH", 4);
+  for (const m of t.matchAll(LB_EXPIRY_RE)) add(...g(m, 1), "CARD_EXPIRY", 4);
+  for (const m of t.matchAll(LB_CVV_RE)) add(...g(m, 1), "CARD_CVV", 4);
+  for (const m of t.matchAll(LB_CRED_RE)) {
+    let v = m[4]; const quoted = !!m.groups.q && m.groups.q2 !== "";
+    if (!quoted) v = v.replace(/[.:!?)\]]+$/, "");
+    const marked = m.groups.sep.trim() !== "";
+    if (v.length < 3 || CRED_STOP.has(v.toLowerCase()) || v.startsWith("<<")) continue;
+    if (!quoted && (/[()[\]{}<>$]/.test(v) || (m.groups.sep.includes("=") && /^[A-Za-z_][A-Za-z_.]*$/.test(v)))) continue;
+    if (!(quoted || marked || /[^A-Za-zА-Яа-яЁё]/.test(v))) continue;
+    const user = ["user", "logi", "логи", "имяп"].includes(m.groups.label.toLowerCase().replace(/ /g, "").slice(0, 4));
+    const s0 = g(m, 4)[0]; add(s0, s0 + v.length, user ? "USERNAME" : "PASSWORD", 4);
+  }
+  for (const m of t.matchAll(LB_ACCOUNT_RE)) if ((m[1].match(/\d/g) || []).length >= 6) add(...g(m, 1), "ACCOUNT_NUMBER", 4);
+  for (const m of t.matchAll(LB_CODE_RE)) if (/\d/.test(m[1]) || (/[A-Za-z]/.test(m[1]) && m[1] === m[1].toUpperCase())) add(...g(m, 1), "SECRET_CODE", 4);
+  for (const rx of [RU_FIO_RE, RU_INITIALS_RE, RU_NAME_INTRO_RE]) for (const m of t.matchAll(rx)) add(...g(m, 1), "PERSON", 2);
+}
+function entropy(t, out) {
+  for (const m of t.matchAll(/(?<![A-Za-z0-9+/_=-])[A-Za-z0-9+/_-]{16,}={0,2}(?![A-Za-z0-9+/_=-])/g)) {
+    const s = m[0].replace(/=+$/, "");
+    if (s.length < 24 || /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(s) || /^[0-9a-fA-F]+$/.test(s)) continue;
+    if (s.includes("//") || (s.match(/\//g) || []).length > 3 || (s.match(/-/g) || []).length > Math.floor(s.length / 6) || (s.match(/_/g) || []).length > Math.floor(s.length / 6)) continue;
+    if (!(/[a-z]/.test(s) && /[A-Z]/.test(s) && /\d/.test(s))) continue;
+    if ((s.replace(/\d+$/, "").match(/\d/g) || []).length < 2) continue;
+    let sw = 0; for (let i = 1; i < s.length; i++) if (cls(s[i]) !== cls(s[i - 1])) sw++;
+    if (sw / (s.length - 1) < 0.45 || shannon(s) < 4.0) continue;
+    out.push({ s: m.index, e: m.index + s.length, type: "SECRET", pri: 50 });
+  }
+}
+const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function termRegex(list) {
+  if (!list.length) return null;
+  const parts = [...list].sort((a, b) => b.length - a.length).map(t => (/^\w/.test(t) ? "(?<!\\w)" : "") + esc(t) + (/\w$/.test(t) ? "(?!\\w)" : ""));
+  return new RegExp(parts.join("|"), "gi");
+}
+
+// ---------- state (memory only) ----------
+const S = { byValue: new Map(), byPh: new Map(), count: {}, terms: new Map(), allow: new Set() };
+// Placeholders are only committed when the text is copied; while typing,
+// partial values (jane@ex.co…) get tentative numbers that are thrown away.
+let tent = new Map(), tentCount = {};
+function placeholderFor(value, type) {
+  if (S.byValue.has(value)) return S.byValue.get(value);
+  if (tent.has(value)) return tent.get(value);
+  tentCount[type] = (tentCount[type] ?? S.count[type] ?? 0) + 1;
+  const p = `<<${type}_${tentCount[type]}>>`;
+  tent.set(value, p); return p;
+}
+function commit() {
+  for (const [v, p] of tent) { S.byValue.set(v, p); S.byPh.set(p, v); const ty = p.slice(2, p.lastIndexOf("_")); S.count[ty] = Math.max(S.count[ty] || 0, +p.slice(p.lastIndexOf("_") + 1, -2)); }
+  tent = new Map(); tentCount = {};
+}
+function detect(t) {
+  const out = [];
+  const tr = termRegex([...S.terms.keys()]);
+  if (tr) for (const m of t.matchAll(tr)) out.push({ s: m.index, e: m.index + m[0].length, type: S.terms.get(m[0].toLowerCase()) || "CUSTOM", pri: 0 });
+  D.forEach(([type, re, ok], i) => {
+    for (const m of t.matchAll(re)) {
+      const g = m.indices && ((m.indices.groups && m.indices.groups.v) || m.indices[1]);  // the value, not the label
+      const [s, e] = g || [m.index, m.index + m[0].length];
+      const v = t.slice(s, e);
+      if (!v || v.startsWith("<<") || (ok && !ok(v, m))) continue;
+      out.push({ s, e, type, pri: 10 + i });
+    }
+  });
+  ruDetect(t, out, 10 + D.length);
+  entropy(t, out);
+  const known = termRegex([...S.byValue.keys()].filter(v => v));
+  if (known) for (const m of t.matchAll(known)) { const v = [...S.byValue.keys()].find(k => k.toLowerCase() === m[0].toLowerCase()); out.push({ s: m.index, e: m.index + m[0].length, type: (S.byValue.get(v) || "").replace(/^<<|_\d+>>$/g, "") || "CUSTOM", pri: 90 }); }
+  const kept = out.filter(sp => !S.allow.has(t.slice(sp.s, sp.e).toLowerCase()) && sp.e > sp.s);
+  kept.sort((a, b) => (a.pri === 0) !== (b.pri === 0) ? (a.pri === 0 ? -1 : 1) : (b.e - b.s) - (a.e - a.s) || a.pri - b.pri);
+  const taken = [];
+  for (const sp of kept) if (!taken.some(x => sp.s < x.e && x.s < sp.e)) taken.push(sp);
+  return taken.sort((a, b) => a.s - b.s);
+}
+
+// ---------- render ----------
+let lastMasked = "", lastRestored = "";
+const span = (cls, text, attrs = "") => { const el = document.createElement("span"); el.className = cls; el.textContent = text; for (const [k, v] of Object.entries(attrs || {})) el.dataset[k] = v; return el; };
+function renderMask() {
+  tent = new Map(); tentCount = {};
+  const t = $("src").value, spans = detect(t), proof = $("proof");
+  proof.replaceChildren(); let last = 0, masked = "";
+  const rows = new Map();
+  for (const sp of spans) {
+    const v = t.slice(sp.s, sp.e), p = placeholderFor(v, sp.type);
+    proof.append(t.slice(last, sp.s));
+    const b = document.createElement("button"); b.type = "button"; b.className = "ph"; b.textContent = p; b.title = "Keep “" + v + "” as it is"; b.dataset.v = v; proof.append(b);
+    masked += t.slice(last, sp.s) + p; last = sp.e;
+    if (!rows.has(p)) rows.set(p, [v, sp.type]);
+  }
+  proof.append(t.slice(last)); masked += t.slice(last); lastMasked = masked;
+  if (!t) proof.append(span("hint", "Your masked text appears here."));
+  $("count").textContent = rows.size ? `${rows.size} value${rows.size === 1 ? "" : "s"} hidden` : "nothing hidden";
+  const tb = $("subs"); tb.replaceChildren();
+  for (const [p, [v, type]] of rows) {
+    const tr = document.createElement("tr");
+    for (const [c, txt] of [["", v], ["p", p], ["t", type.replace(/_/g, " ").toLowerCase()]]) { const td = document.createElement("td"); td.className = c; td.textContent = txt; tr.append(td); }
+    tb.append(tr);
+  }
+  $("subs-empty").hidden = rows.size > 0;
+  $("copy-masked").disabled = !t;
+  renderChips(); renderRestore();
+}
+function renderChips() {
+  const mk = (box, items, onRemove) => { box.replaceChildren(); if (!items.length) box.append(span("hint", "none")); for (const it of items) { const c = span("chip", it); const b = document.createElement("button"); b.type = "button"; b.textContent = "✕"; b.setAttribute("aria-label", "Remove " + it); b.onclick = () => { onRemove(it); renderMask(); }; c.append(b); box.append(c); } };
+  mk($("terms"), [...S.terms.keys()], k => S.terms.delete(k));
+  mk($("allows"), [...S.allow], k => S.allow.delete(k));
+}
+const PH_RE = /<<[ \t]*([A-Za-z]+(?:[ \t]*_[ \t]*[A-Za-z]+)*)[ \t]*_[ \t]*(\d{1,9})[ \t]*>>/g;
+function renderRestore() {
+  const t = $("reply").value, box = $("restored"); box.replaceChildren(); let last = 0, out = "", unknown = 0, hits = 0;
+  for (const m of t.matchAll(PH_RE)) {
+    const canon = `<<${m[1].replace(/[ \t]/g, "").toUpperCase()}_${+m[2]}>>`, v = S.byPh.get(canon);
+    box.append(t.slice(last, m.index)); out += t.slice(last, m.index);
+    if (v === undefined) { unknown++; box.append(span("unk", m[0])); out += m[0]; } else { hits++; box.append(span("real", v)); out += v; }
+    last = m.index + m[0].length;
+  }
+  box.append(t.slice(last)); out += t.slice(last); lastRestored = out;
+  if (!t) box.append(span("hint", "Claude's reply, with your real values, appears here."));
+  $("restore-note").textContent = !t ? "" : unknown ? `${unknown} placeholder${unknown === 1 ? "" : "s"} not from this page (shown grey)` : hits ? `${hits} value${hits === 1 ? "" : "s"} restored` : "";
+  $("copy-restored").disabled = !t;
+}
+
+// ---------- actions ----------
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("on"), 1800); }
+async function copy(text, label) {
+  try { await navigator.clipboard.writeText(text); toast(label); }
+  catch { const ta = document.createElement("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.append(ta); ta.select(); let ok = false; try { ok = document.execCommand("copy"); } catch {} ta.remove(); toast(ok ? label : "Couldn't copy: select the text and copy it yourself"); }
+}
+$("src").addEventListener("input", () => { $("sample-note").hidden = true; renderMask(); });
+$("reply").addEventListener("input", renderRestore);
+$("proof").addEventListener("click", e => { const b = e.target.closest(".ph"); if (!b) return; S.allow.add(b.dataset.v.toLowerCase()); S.terms.delete(b.dataset.v.toLowerCase()); renderMask(); toast("“" + b.dataset.v + "” will be kept as it is"); });
+$("copy-masked").onclick = () => { commit(); renderRestore(); copy(lastMasked, "Masked text copied. Paste it into Claude."); };
+$("copy-restored").onclick = () => copy(lastRestored, "Reply copied with real values.");
+$("clear").onclick = () => { $("src").value = ""; $("reply").value = ""; $("sample-note").hidden = true; renderMask(); $("src").focus(); };
+function addTerm(raw) { const t = raw.trim(); if (!t) return; S.terms.set(t.toLowerCase(), "CUSTOM"); S.allow.delete(t.toLowerCase()); renderMask(); toast("“" + t + "” will always be masked"); }
+$("add-term").onclick = () => { addTerm($("term").value); $("term").value = ""; };
+$("term").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("add-term").click(); } });
+$("mask-sel").onclick = () => { const ta = $("src"), sel = ta.value.slice(ta.selectionStart, ta.selectionEnd); if (sel.trim()) addTerm(sel); else toast("Select some text in “Your text” first"); };
+
+// Open mid-use with a marked sample, so the page shows what it does.
+$("src").value = SAMPLE;
+S.terms.set("maria lopez", "PERSON");
+renderMask(); commit();
+$("reply").value = "Here's a draft:\n\nDear <<PERSON_1>>,\nI'm sorry you were charged twice on your card ending <<CREDIT_CARD_1>>. We've refunded the duplicate payment for order 88231. If you have questions, reply to this email or call us.\n";
+renderRestore();
+}
+</script>
+</body>
+</html>

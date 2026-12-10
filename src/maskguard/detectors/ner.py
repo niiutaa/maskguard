@@ -1,8 +1,7 @@
 """Optional offline NER via spaCy (enable with detectors.ner = true).
 
-Setup (one time; fully offline afterwards):
-    pip install 'maskguard[ner]'
-    python -m spacy download en_core_web_sm
+Needs spaCy and an English model, installed once (see the README's NER
+section); fully offline afterwards.
 
 Only tok2vec + ner are loaded.  To keep noise down:
   * by default only conversation text is scanned (see [ner].scope), not tool

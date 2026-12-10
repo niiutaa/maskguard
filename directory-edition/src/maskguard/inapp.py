@@ -1,0 +1,395 @@
+"""In-app mode: a small local process that the Claude Code hooks talk to.
+
+It keeps one vault (real value <-> placeholder) per Claude Code session, in
+memory only, and does the masking and unmasking for the hooks.  It listens on
+a Unix socket inside ~/.maskguard (folder mode 0700, socket mode 0600): no
+network port, nothing reachable from other users or other machines.
+
+Protocol: one JSON request line in, one JSON response line out.
+Standard library only; runs on Python 3.9+.
+
+Run: python -m maskguard.inapp   (the hooks start it on demand)
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import socket
+import socketserver
+import sys
+import threading
+import time
+from pathlib import Path
+
+from . import config as config_mod
+from . import keychain_store
+from . import placeholder as ph
+from .detectors import Engine
+from .vault import Vault
+
+IDLE_EXIT_SECONDS = 24 * 3600
+MAX_REQUEST = 32 * 1024 * 1024
+
+
+def socket_path(home: Path | None = None) -> Path:
+    """~/.maskguard/inapp.sock, or a private short path when that is too long for
+    a Unix socket (macOS allows ~104 bytes).  Must match hooks/guard.py."""
+    home = home or config_mod.home()
+    p = home / "inapp.sock"
+    if len(str(p).encode()) < 100:
+        return p
+    import hashlib
+    import tempfile
+    d = Path(tempfile.gettempdir()) / f"maskguard-{os.getuid()}"
+    d.mkdir(mode=0o700, exist_ok=True)
+    st = d.stat()
+    if st.st_uid != os.getuid() or st.st_mode & 0o077:
+        raise PermissionError(f"{d} is not private")
+    return d / (hashlib.sha256(str(home).encode()).hexdigest()[:16] + ".sock")
+
+
+class Session:
+    def __init__(self, cfg) -> None:
+        self.vault = Vault()
+        self.engine = Engine(cfg, self.vault)
+        self.used = time.time()
+        self.saved_version = 0
+        self.stats = {"prompts_blocked": 0, "tool_outputs_masked": 0, "tool_inputs_restored": 0,
+                      "values_masked": 0}
+
+
+class State:
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+        self.sessions: dict[str, Session] = {}
+        self.cfg = None
+        self._mtimes = None
+        self.last_request = time.time()
+        self.store_error = ""
+        self.fences: dict[tuple[str, str], str] = {}
+        self.reload()
+        self.store = (keychain_store.Store(config_mod.home())
+                      if self.cfg.vault_keychain and keychain_store.available() else None)
+
+    def log(self, msg: str) -> None:
+        sys.stderr.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")  # never values
+        sys.stderr.flush()
+
+    def persist(self, sid: str, s: Session) -> None:
+        if self.store is None or s.vault.version == s.saved_version:
+            return
+        try:
+            self.store.save(sid, s.vault.to_json())
+            s.saved_version = s.vault.version
+            self.store_error = ""
+        except Exception as e:  # keep working from memory
+            self.store_error = f"{type(e).__name__}: {e}"
+            self.log(f"keychain save failed: {self.store_error}")
+
+    def purge_old(self) -> None:
+        if self.store is None:
+            return
+        try:
+            with self.lock:
+                n = self.store.purge(self.cfg.vault_keep_days)
+            if n:
+                self.log(f"deleted stored values of {n} old session(s)")
+        except Exception as e:
+            self.log(f"keychain purge failed: {type(e).__name__}")
+
+    def _config_mtimes(self):
+        h = config_mod.home()
+        out = []
+        for name in ("config.toml", "dictionary.toml"):
+            try:
+                out.append((h / name).stat().st_mtime_ns)
+            except OSError:
+                out.append(None)
+        return tuple(out)
+
+    def reload(self) -> None:
+        m = self._config_mtimes()
+        if m == self._mtimes and self.cfg is not None:
+            return
+        self.cfg = config_mod.load()
+        self._mtimes = m
+        for s in self.sessions.values():  # engines cache by config; rebuild them
+            s.engine = Engine(self.cfg, s.vault)
+
+    def session(self, sid: str) -> Session:
+        if not sid:
+            raise ValueError("missing session id")
+        s = self.sessions.get(sid)
+        if s is None:
+            s = self.sessions[sid] = Session(self.cfg)
+            if self.store is not None:  # values from before a restart
+                try:
+                    data = self.store.load(sid)
+                    if data:
+                        s.vault.load_json(data)
+                        s.saved_version = s.vault.version
+                        self.log(f"restored {len(s.vault)} stored value(s) for a session")
+                except Exception as e:
+                    self.store_error = f"{type(e).__name__}: {e}"
+                    self.log(f"keychain load failed: {self.store_error}")
+        s.used = time.time()
+        return s
+
+    # -- masking -----------------------------------------------------------
+    def spans(self, s: Session, text: str, kind: str):
+        # In-app mode does not escape placeholder-shaped text (it is not
+        # personal data, and the user re-sends prompts that contain them).
+        return [sp for sp in s.engine.detect(text, kind=kind) if sp.source != "literal"]
+
+    def mask_text(self, s: Session, text: str, kind: str, vault: Vault | None = None):
+        vault = vault or s.vault
+        spans = self.spans(s, text, kind)
+        out, last, items = [], 0, []
+        for sp in spans:
+            value = text[sp.start:sp.end]
+            p = vault.placeholder_for(value, sp.type)
+            out.append(text[last:sp.start])
+            out.append(p)
+            last = sp.end
+            items.append({"value": value, "placeholder": p, "type": ph.STRICT_RE.fullmatch(p).group(1)})
+        out.append(text[last:])
+        return "".join(out), items
+
+    def mask_obj(self, s: Session, obj, kind: str = "tool_result"):
+        """Mask every string leaf (not dict keys).  Returns (obj, count)."""
+        count = 0
+
+        def walk(o):
+            nonlocal count
+            if isinstance(o, str):
+                masked, items = self.mask_text(s, o, kind)
+                count += len(items)
+                return masked
+            if isinstance(o, list):
+                return [walk(x) for x in o]
+            if isinstance(o, dict):
+                return {k: walk(v) for k, v in o.items()}
+            return o
+
+        return walk(obj), count
+
+    def unknown_placeholders(self, s: Session, obj) -> list[str]:
+        found = set()
+
+        def walk(o):
+            if isinstance(o, str):
+                for m in ph.TOLERANT_RE.finditer(o):
+                    c = ph.canonical(m)
+                    if s.vault.lookup(c) is None:
+                        found.add(c)
+            elif isinstance(o, list):
+                for x in o:
+                    walk(x)
+            elif isinstance(o, dict):
+                for x in o.values():
+                    walk(x)
+
+        walk(obj)
+        return sorted(found)
+
+    # -- requests ----------------------------------------------------------
+    def handle(self, req: dict) -> dict:
+        op = req.get("op")
+        with self.lock:
+            self.last_request = time.time()
+            if op == "ping":
+                return {"ok": True, "service": "maskguard-inapp", "pid": os.getpid()}
+            self.reload()
+            if op == "status":
+                sid = req.get("session", "")
+                s = self.session(sid) if sid else None
+                return {"ok": True, "sessions": len(self.sessions),
+                        "storage": ("keychain" if self.store else "memory"), "keep_days": self.cfg.vault_keep_days,
+                        "stored_sessions": len(self.store.sessions()) if self.store else 0,
+                        "store_error": self.store_error,
+                        "this_session": {"vault": s.vault.summary(), **s.stats} if s else None,
+                        "detectors_on": sorted(k for k, v in self.cfg.detectors.items() if v and k != "literal")}
+            if op == "end":
+                sid = req.get("session", "")
+                self.sessions.pop(sid, None)
+                if self.store is not None and self.cfg.vault_keep_days <= 0:
+                    self.store.delete(sid)
+                return {"ok": True}
+            if op == "forget":
+                sids = (list(set(self.sessions) | set(self.store.sessions() if self.store else {}))
+                        if req.get("all") else [req.get("session", "")])
+                for sid in sids:
+                    self.sessions.pop(sid, None)
+                    if self.store is not None:
+                        self.store.delete(sid)
+                return {"ok": True, "forgotten": len(sids)}
+            if op in ("add_term", "allow"):
+                if op == "add_term":
+                    config_mod.persist_dictionary(add_term=(req["term"], req.get("type") or "CUSTOM"))
+                else:
+                    config_mod.persist_dictionary(allow=req["term"])
+                self.reload()
+                return {"ok": True}
+            s = self.session(req.get("session", ""))
+            if op == "mask_prompt":
+                masked, items = self.mask_text(s, req["text"], "user_text")
+                if items:
+                    s.stats["prompts_blocked"] += 1
+                    s.stats["values_masked"] += len(items)
+                    self.persist(req.get("session", ""), s)
+                return {"ok": True, "masked": masked, "items": items}
+            if op == "preview":
+                masked, items = self.mask_text(s, req["text"], "user_text", vault=s.vault.clone())
+                return {"ok": True, "masked": masked, "items": items}
+            if op == "mask_obj":
+                obj, n = self.mask_obj(s, req["obj"])
+                if n:
+                    s.stats["tool_outputs_masked"] += 1
+                    s.stats["values_masked"] += n
+                    self.persist(req.get("session", ""), s)
+                return {"ok": True, "obj": obj, "count": n}
+            if op == "unmask_obj":
+                unknown = self.unknown_placeholders(s, req["obj"])
+                obj = s.vault.unmask_obj(req["obj"])
+                changed = obj != req["obj"]
+                if changed:
+                    s.stats["tool_inputs_restored"] += 1
+                return {"ok": True, "obj": obj, "changed": changed, "unknown": unknown}
+            if op == "reveal":
+                key = (req.get("session", ""), req.get("message", ""))
+                text, fence = reveal(s.vault, req["text"], self.fences.pop(key, None), req.get("style", "bold"))
+                if fence and not req.get("final"):
+                    self.fences[key] = fence
+                if len(self.fences) > 1000:
+                    self.fences.clear()
+                return {"ok": True, "text": text, "changed": text != req["text"]}
+            if op == "unmask_text":
+                t = s.vault.unmask(req["text"])
+                return {"ok": True, "text": t, "changed": t != req["text"]}
+            if op == "vault":
+                return {"ok": True, "items": [{"placeholder": p, "value": v} for p, v in s.vault.items()]}
+            return {"ok": False, "error": f"unknown op {op!r}"}
+
+
+class Handler(socketserver.StreamRequestHandler):
+    def handle(self) -> None:
+        line = self.rfile.readline(MAX_REQUEST + 1)
+        try:
+            if len(line) > MAX_REQUEST:
+                raise ValueError("request too large")
+            resp = self.server.state.handle(json.loads(line))
+        except Exception as e:  # report, never crash the server; never echo values
+            resp = {"ok": False, "error": type(e).__name__}
+        self.wfile.write((json.dumps(resp, ensure_ascii=False) + "\n").encode("utf-8", "surrogatepass"))
+
+
+FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
+INLINE_CODE_RE = re.compile(r"(`+)(.+?)\1", re.S)
+NO_MARK_BEFORE = set(":/=(<[@\\")  # mailto:<<EMAIL_1>>, key=<<SECRET_1>>, (<<URL…>>) stay plain
+
+
+def _reveal_plain(vault: Vault, text: str) -> str:
+    return vault.unmask(text)
+
+
+def _reveal_marked(vault: Vault, text: str, style: str = "bold") -> str:
+    def repl(m: re.Match) -> str:
+        v = vault.lookup(ph.canonical(m))
+        if v is None:
+            return m.group(0)
+        before = text[m.start() - 1] if m.start() else " "
+        safe = ("\n" not in v and v.strip() == v and not any(c in v for c in "*_`[]")
+                and before not in NO_MARK_BEFORE and not before.isalnum())
+        if not safe:
+            return v
+        if style == "underline":
+            return v if any(c in v for c in "<>&") else f"<u>{v}</u>"
+        return f"**{v}**"
+
+    return ph.TOLERANT_RE.sub(repl, text)
+
+
+def reveal(vault: Vault, text: str, fence: str | None, style: str) -> tuple[str, str | None]:
+    """Turn placeholders back into values for display.  With style "bold", values in
+    ordinary text are set in bold; inside code blocks and inline code they stay plain.
+    `fence` is the open code fence carried over from the previous batch of lines."""
+    out = []
+    for line in text.splitlines(keepends=True):
+        m = FENCE_RE.match(line)
+        if fence:
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not line.strip(" \t\r\n`~"):
+                fence = None
+            out.append(_reveal_plain(vault, line))
+            continue
+        if m:
+            fence = m.group(1)
+            out.append(_reveal_plain(vault, line))
+            continue
+        if style not in ("bold", "underline"):
+            out.append(_reveal_plain(vault, line))
+            continue
+        parts, last = [], 0
+        for c in INLINE_CODE_RE.finditer(line):
+            parts.append(_reveal_marked(vault, line[last:c.start()], style))
+            parts.append(_reveal_plain(vault, c.group(0)))
+            last = c.end()
+        parts.append(_reveal_marked(vault, line[last:], style))
+        out.append("".join(parts))
+    return "".join(out), fence
+
+
+class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+
+def serve(home: Path | None = None) -> int:
+    home = home or config_mod.home()
+    home.mkdir(parents=True, exist_ok=True)
+    os.chmod(home, 0o700)
+    path = socket_path(home)
+    # Another instance already serving?  Then exit quietly.
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
+            c.settimeout(1)
+            c.connect(str(path))
+            return 0
+    except OSError:
+        pass
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        pass
+    old = os.umask(0o177)
+    try:
+        srv = Server(str(path), Handler)
+    finally:
+        os.umask(old)
+    os.chmod(path, 0o600)
+    srv.state = State()
+
+    def idle_watch():
+        srv.state.purge_old()
+        last_purge = time.time()
+        while True:
+            time.sleep(60)
+            if time.time() - last_purge > 86400:
+                srv.state.purge_old()
+                last_purge = time.time()
+            if time.time() - srv.state.last_request > IDLE_EXIT_SECONDS:
+                srv.shutdown()
+                return
+
+    threading.Thread(target=idle_watch, daemon=True).start()
+    try:
+        srv.serve_forever()
+    finally:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(serve())

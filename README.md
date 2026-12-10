@@ -17,11 +17,16 @@ It works in three places:
 
 ## Install
 
-Install maskguard from the plugin directory in the Claude app, or run this in Claude Code:
+**In the Claude app:** open the plugin settings, choose **Add marketplace**, enter `niiutaa/maskguard` and sync, then install **maskguard**. The app warns you to add only marketplaces you trust; this one is maintained by the author, Nikita.
+
+**In Claude Code:**
 
 ```
-/plugin install maskguard --marketplace niiutaa/maskguard
+/plugin marketplace add niiutaa/maskguard
+/plugin install maskguard@maskguard
 ```
+
+A directory edition, for the Claude plugin directory, is built from this repository into `directory-edition/` (`python3 tools/build_directory_edition.py`). It has the same Code-tab masking, without the terminal proxy.
 
 That's all. Start a new session in the Code tab and maskguard is on. `/maskguard:status` shows what it has hidden so far; `/maskguard:help` lists the commands.
 

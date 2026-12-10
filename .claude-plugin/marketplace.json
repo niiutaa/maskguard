@@ -1,5 +1,5 @@
 {
-  "name": "maskguard-local",
+  "name": "maskguard",
   "owner": {
     "name": "Nikita"
   },
@@ -7,8 +7,8 @@
     {
       "name": "maskguard",
       "source": "./",
-      "description": "Masks personal and secret data before it reaches the model, with human review."
+      "description": "Masks personal data and secrets before Claude sees them, in the Code tab and Claude Code, and restores real values in replies and edits."
     }
   ],
-  "description": "maskguard: masks personal data and secrets before prompts reach Claude."
+  "description": "maskguard: hides personal data and secrets on your computer before Claude sees them, and shows you every substitution."
 }
