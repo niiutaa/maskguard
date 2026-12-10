@@ -232,4 +232,4 @@ Run the tests with `.venv/bin/python -m pytest -q`.
 
 ## License
 
-Proprietary. Copyright (c) 2026 Nikita. All rights reserved. You may install and use maskguard as a Claude plugin for your own personal or internal business use; copying, modifying or redistributing it is not allowed without written permission. See [LICENSE](LICENSE).
+Free for personal, non-commercial use. Companies and other organizations can evaluate maskguard free for 30 days; after that, commercial use needs a paid license. Copyright (c) 2026 Nikita. All rights reserved: copying, modifying or redistributing maskguard is not allowed without written permission. See [LICENSE](LICENSE), and [COMMERCIAL.md](COMMERCIAL.md) for plans, support and custom detection rules.

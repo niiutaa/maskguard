@@ -1,4 +1,4 @@
-maskguard — Proprietary License
+maskguard License — free for personal use, paid for commercial use
 
 Copyright (c) 2026 Nikita. All rights reserved.
 
@@ -8,49 +8,64 @@ the mask pad page (together, the "Software"), is owned by Nikita (the
 sold. Making the source code publicly viewable does not place it in the public
 domain and does not grant any rights except those stated below.
 
-1. Permitted use
+1. Free personal use
 
    You may install and run the Software, unmodified, as a plugin for Claude
-   (Claude Code and the Claude apps), for your own personal or internal
-   business use, obtained from the Claude plugin directory or from the
-   Author's official repository (github.com/niiutaa/maskguard). You may make
-   the copies that installing and running it automatically requires.
+   (Claude Code and the Claude apps), free of charge, for personal,
+   non-commercial use: your own private projects, study, research and
+   evaluation. Evaluation of the Software by a business for up to 30 days is
+   also free.
 
-2. Restrictions
+2. Commercial use requires a paid license
 
-   Except as permitted in section 1, or with the Author's prior written
-   permission, you may not:
+   Any other use requires a commercial license bought from the Author,
+   including use:
+   a. by or on behalf of a company, government body, non-profit or other
+      organization, after the 30-day evaluation;
+   b. in paid work, for clients, or as part of a business process;
+   c. by anyone acting as an employee or contractor of an organization.
+   A commercial license covers the number of users stated on its order. Its
+   terms (period, users, support) are set out in that order.
+
+3. Restrictions
+
+   Except as permitted above, or with the Author's prior written permission,
+   you may not:
    a. copy, modify, adapt, translate or create derivative works of the
       Software or any part of it;
    b. distribute, publish, sublicense, sell, rent, lend or otherwise make the
       Software or any part of it available to others, including as part of
       another product, plugin or service;
-   c. remove or alter any copyright notice or this license.
+   c. remove, disable or work around any part of the Software's license
+      terms, or any copyright notice.
+   Configuration you write for your own use (settings, dictionaries, your own
+   always/never terms) is yours and is not restricted by this section.
 
-3. Plugin directory
+4. Plugin directory
 
    The Author permits Anthropic and the operators of the platform that hosts
    the Software to copy, scan, review, store and distribute the Software, in
    unmodified form, for the purpose of listing it and delivering it to users.
 
-4. No warranty
+5. No warranty
 
    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-   FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. The Software reduces,
-   but does not guarantee to prevent, the exposure of personal or confidential
-   data.
+   FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT, except as a signed
+   commercial license may expressly state. The Software reduces, but does not
+   guarantee to prevent, the exposure of personal or confidential data.
 
-5. Limitation of liability
+6. Limitation of liability
 
    IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
-   FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
+   FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE, except as a
+   signed commercial license may expressly state.
 
-6. Termination
+7. Termination
 
    This license ends automatically if you break any of its terms. You must
    then stop using the Software and delete all copies.
 
-For any other use, including commercial redistribution or modification,
-contact the Author through github.com/niiutaa.
+Commercial licenses, support and custom detection rules: see COMMERCIAL.md,
+or contact the Author at niiutaa24@gmail.com.
