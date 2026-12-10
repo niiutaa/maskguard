@@ -1,0 +1,73 @@
+# maskguard configuration. Copy to ~/.maskguard/config.toml (or $MASKGUARD_HOME/config.toml).
+# Restart the proxy after editing (maskguard stop && maskguard start).
+
+upstream = "https://api.anthropic.com"        # the only host maskguard ever talks to
+openai_upstream = "https://api.openai.com"    # used only by /v1/chat/completions
+listen_host = "127.0.0.1"                     # loopback only; anything else is refused
+listen_port = 8787
+attachments = "strip"   # images / PDFs / files: "strip" (replace with a note), "block" (reject request), "allow" (send raw!)
+hook_mode = "mask"      # "mask": in-app masking by the hooks (works in the Claude app). "block"/"warn": require the proxy. "off"
+reveal_style = "underline"   # in-app: how real values appear in Claude's replies: "underline", "bold" or "plain"
+copy_masked_prompt = true   # in-app: copy the masked prompt to the clipboard when a prompt is stopped
+
+[review]
+mode = "typed"          # "all" | "typed" (typed prompts + tool results where a detector fired) | "off"
+timeout_seconds = 180   # held requests are REJECTED (never sent) after this
+open_browser = false    # macOS: open the review page when a request is held and no page is open
+
+[detectors]             # all on by default except ner
+email = true
+phone = true
+credit_card = true
+iban = true
+ssn = true
+national_id = true
+passport = true
+ip = true
+url_credentials = true
+private_key = true
+jwt = true
+api_key = true
+secret_assignment = true
+address = true
+name_intro = true      # names in self-introductions: "I am Maksim", "my name is …", "call me …"
+ru_ids = true          # ИНН, КПП, ОГРН, СНИЛС, БИК, bank accounts, registration numbers, Russian passports
+ru_org = true          # company names after a legal form: АО «…», ООО "…", LLC "…"
+ru_address = true      # 123456, г. Москва, ул. Тверская, д. 7, кв. 12
+labelled = true        # values after a label: born …, expiry …, CVV …, username/password …, account …, code is …
+ru_name = true         # Иванов Иван Иванович, Иванов И.И., «меня зовут …»
+entropy = true
+dictionary = true
+known = true            # re-mask values already in the vault (keeps placeholders consistent)
+ner = false             # names/orgs/places via spaCy, offline; needs `pip install 'maskguard[ner]'` + model; see README
+
+[strictness]            # per placeholder TYPE: "mask" (default) or "block" (reject the whole request)
+default = "mask"
+# PRIVATE_KEY = "block"
+# API_KEY = "block"
+
+[dictionary]            # hand-maintained; the UI / add-term / allow write to dictionary.toml instead
+terms = [
+  # "Acme Corp=CLIENT",
+  # "Project Falcon=CODENAME",
+]
+allow = [
+  # "noreply@anthropic.com",
+]
+
+[entropy]
+min_length = 24
+threshold = 4.0
+
+[ner]                   # only used when detectors.ner = true (see README: NER)
+model = "en_core_web_sm"
+# Segment kinds to scan: user_text, assistant_text, system, tool_result, tool_input, document, other, or "all".
+# Tool results / system prompt are off by default: code yields many false entities.
+scope = ["user_text", "assistant_text"]
+
+[vault]
+keychain = true                     # Code tab (in-app mode): keep each session's values in your macOS Keychain (encrypted),
+                                    # so they survive restarts. false: memory only.
+keep_days = 30                      # delete a session's stored values this many days after its last use (0: when it ends)
+persist = false                     # true: encrypted at rest (needs `pip install 'maskguard[vault]'`), key in OS keychain
+path = "~/.maskguard/vault.enc"

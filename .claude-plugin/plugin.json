@@ -1,0 +1,30 @@
+{
+  "name": "maskguard",
+  "displayName": "maskguard",
+  "version": "0.1.0",
+  "description": "Keeps personal data and secrets away from Claude: finds emails, phone numbers, card numbers, passwords and keys, shows you each substitution, and swaps them for placeholders before Claude sees them. Works in the Claude app's Code tab with your own account, plus a mask pad for Chat. Runs on your computer.",
+  "author": {
+    "name": "Nikita",
+    "url": "https://github.com/niiutaa"
+  },
+  "license": "MIT",
+  "keywords": [
+    "privacy",
+    "pii",
+    "masking",
+    "proxy",
+    "security"
+  ],
+  "network": {
+    "hosts": [
+      "127.0.0.1",
+      "api.anthropic.com",
+      "api.openai.com",
+      "pypi.org",
+      "files.pythonhosted.org",
+      "github.com"
+    ]
+  },
+  "homepage": "https://github.com/niiutaa/maskguard",
+  "repository": "https://github.com/niiutaa/maskguard"
+}

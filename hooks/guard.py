@@ -1,0 +1,500 @@
+#!/usr/bin/env python3
+"""maskguard Claude Code hooks (standard library only; Python 3.9+).
+
+Two ways maskguard can protect a session:
+
+* In-app mode (hook_mode = "mask", the default).  Works inside the Claude
+  desktop app's Code tab and in a terminal, with the user's own Claude login.
+  - UserPromptSubmit: a prompt that contains personal data is stopped before it
+    is sent.  The user sees every substitution highlighted, and the masked
+    prompt is copied to the clipboard to paste and send.
+  - PostToolUse: tool output (files read, command output…) is masked before
+    Claude sees it.
+  - PreToolUse: placeholders in tool input are replaced with the real values
+    before the tool runs, so edits and commands use real data locally.
+  - MessageDisplay: placeholders in Claude's replies are shown as the real
+    values, on screen only.
+  The values live in memory in a small local process (maskguard.inapp) that
+  these hooks start on demand; it listens on a private Unix socket.
+
+* Proxy mode: Claude Code runs with ANTHROPIC_BASE_URL pointing at a running
+  maskguard proxy, which masks everything.  When that is detected, the hooks
+  step aside.  hook_mode = "block" / "warn" require the proxy instead.
+
+"/maskguard:<cmd>" prompts are always run locally and blocked, so neither the
+command nor its output reaches the model.  Any unexpected error blocks the
+prompt (fail closed).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+HOME = Path(os.environ.get("MASKGUARD_HOME", "~/.maskguard")).expanduser()
+PROXY_COMMANDS = {"setup", "start", "stop", "review", "mask", "unmask", "send", "reject", "open"}
+INAPP_COMMANDS = {"status", "preview", "vault", "add-term", "allow", "pad", "help", "forget"}
+COMMANDS = PROXY_COMMANDS | INAPP_COMMANDS
+MAX_REASON = 20000
+TAG = "maskguard · only you can see this; nothing was sent to Claude"
+PAD_URL = os.environ.get("MASKGUARD_PAD_URL", "https://claude.ai/artifact/WarvbpAGzBpAL8pkQsYd5G")
+SESSION_CONTEXT = (
+    "maskguard is protecting this session. Personal and secret values (emails, phone numbers, card numbers, "
+    "keys, passwords, names the user listed…) are replaced with placeholders such as <<EMAIL_1>> before you see "
+    "them, in the user's messages and in tool output. Treat each placeholder as the real value: use it verbatim "
+    "in code, file edits and commands. maskguard puts the real value back locally before a tool runs and when "
+    "the user reads your reply. Never guess or reconstruct the hidden values, and don't remark on the "
+    "placeholders unless the user asks."
+)
+
+
+def emit(obj: dict) -> None:
+    sys.stdout.write(json.dumps(obj, ensure_ascii=False))
+    sys.exit(0)
+
+
+def setting(name: str, default: str) -> str:
+    try:
+        m = re.search(r'^\s*' + name + r'\s*=\s*"?(\w+)"?', (HOME / "config.toml").read_text(), re.M)
+        return m.group(1) if m else default
+    except OSError:
+        return default
+
+
+def hook_mode() -> str:
+    return setting("hook_mode", "mask")
+
+
+# ---------------------------------------------------------------------------
+# proxy mode
+# ---------------------------------------------------------------------------
+def _norm(url: str) -> str:
+    return url.strip().rstrip("/").replace("://localhost:", "://127.0.0.1:")
+
+
+def _runtime():
+    try:
+        return json.loads((HOME / "runtime.json").read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _proxy_healthy(rt) -> bool:
+    try:
+        with urllib.request.urlopen(rt["proxy_url"] + "/_maskguard/health", timeout=2) as r:
+            return json.load(r).get("service") == "maskguard"
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def proxy_routed() -> bool:
+    """True when this session's API traffic goes through a live maskguard proxy."""
+    base = os.environ.get("ANTHROPIC_BASE_URL", "")
+    rt = _runtime()
+    return bool(base and rt and _norm(base) == _norm(rt.get("proxy_url", "")) and _proxy_healthy(rt))
+
+
+def desktop_note() -> str:
+    if os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "claude-desktop":
+        return (" The Claude desktop app sets its own API address for local sessions, so it can't be routed "
+                "through the maskguard proxy. Set hook_mode = \"mask\" in ~/.maskguard/config.toml to use "
+                "in-app masking instead.")
+    return ""
+
+
+def routing_problem() -> str | None:
+    rt = _runtime()
+    if rt is None:
+        return "the maskguard proxy is not running (run /maskguard:start)"
+    if not _proxy_healthy(rt):
+        return "the maskguard proxy is not responding (run /maskguard:start)"
+    base = os.environ.get("ANTHROPIC_BASE_URL", "")
+    if _norm(base) != _norm(rt["proxy_url"]):
+        return (f"Claude Code is not routed through maskguard (ANTHROPIC_BASE_URL={base or 'unset'}; "
+                f"expected {rt['proxy_url']}). Restart claude with that variable set.")
+    return None
+
+
+# ---------------------------------------------------------------------------
+# in-app mode: client for the local maskguard.inapp process
+# ---------------------------------------------------------------------------
+def socket_path() -> Path:
+    """Must match maskguard.inapp.socket_path."""
+    p = HOME / "inapp.sock"
+    if len(str(p).encode()) < 100:
+        return p
+    d = Path(tempfile.gettempdir()) / f"maskguard-{os.getuid()}"
+    d.mkdir(mode=0o700, exist_ok=True)
+    st = d.stat()
+    if st.st_uid != os.getuid() or st.st_mode & 0o077:
+        raise PermissionError(f"{d} is not private")
+    return d / (hashlib.sha256(str(HOME).encode()).hexdigest()[:16] + ".sock")
+
+
+class Unavailable(Exception):
+    pass
+
+
+def _call(req: dict, timeout: float) -> dict:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
+        c.settimeout(timeout)
+        c.connect(str(socket_path()))
+        c.sendall((json.dumps(req, ensure_ascii=False) + "\n").encode("utf-8", "surrogatepass"))
+        buf = b""
+        while not buf.endswith(b"\n"):
+            chunk = c.recv(1 << 20)
+            if not chunk:
+                break
+            buf += chunk
+    resp = json.loads(buf)
+    if not resp.get("ok"):
+        raise Unavailable(resp.get("error", "error"))
+    return resp
+
+
+def start_daemon() -> None:
+    HOME.mkdir(parents=True, exist_ok=True)
+    os.chmod(HOME, 0o700)
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(ROOT / "src") + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    log = os.fdopen(os.open(HOME / "inapp.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a")
+    subprocess.Popen([sys.executable, "-m", "maskguard.inapp"], env=env, stdin=subprocess.DEVNULL,
+                     stdout=log, stderr=log, start_new_session=True, cwd=str(HOME))
+
+
+def call(req: dict, timeout: float = 20.0) -> dict:
+    try:
+        return _call(req, timeout)
+    except (FileNotFoundError, ConnectionRefusedError):
+        pass
+    start_daemon()
+    deadline = time.time() + 8
+    while time.time() < deadline:
+        time.sleep(0.1)
+        try:
+            return _call(req, timeout)
+        except (FileNotFoundError, ConnectionRefusedError):
+            continue
+    raise Unavailable("the local maskguard process did not start (see ~/.maskguard/inapp.log)")
+
+
+def copy_to_clipboard(text: str) -> bool:
+    if setting("copy_masked_prompt", "true").lower() != "true":
+        return False
+    for argv in (["pbcopy"], ["wl-copy"], ["xclip", "-selection", "clipboard"]):
+        if shutil.which(argv[0]):
+            try:
+                subprocess.run(argv, input=text.encode("utf-8"), timeout=3, check=True)
+                return True
+            except (OSError, subprocess.SubprocessError):
+                return False
+    return False
+
+
+def show(value: str, limit: int = 60) -> str:
+    v = value.replace("\n", "⏎")
+    return v if len(v) <= limit else v[:limit - 1] + "…"
+
+
+def _rows(items: list[dict]) -> list[str]:
+    seen, rows = set(), []
+    for it in items:
+        if it["placeholder"] not in seen:
+            seen.add(it["placeholder"])
+            rows.append(f"    •  {show(it['value'])}  →  🔒 {it['placeholder']}")
+    return rows
+
+
+def _count(items: list[dict]) -> int:
+    return len({it["placeholder"] for it in items})
+
+
+PH_ANY = re.compile(r"<<[A-Z]+(?:_[A-Z]+)*_\d{1,9}>>")
+
+
+def marked(masked: str) -> str:
+    """Display copy of the masked prompt with each placeholder marked 🔒 (the clipboard gets the plain text)."""
+    return PH_ANY.sub(lambda m: "🔒" + m.group(), masked)
+
+
+def blocked_prompt_message(masked: str, items: list[dict], copied: bool) -> str:
+    n = _count(items)
+    shown = marked(masked) if copied else masked  # if they must copy it from here, keep it clean
+    how = "already on your clipboard: press ⌘V, then Enter" if copied else "copy it, paste it and press Enter"
+    return "\n".join([
+        f"🛡️ maskguard hid {n} private value{'s' if n != 1 else ''}. Nothing was sent.",
+        "",
+        f"Ready to send ({how}):",
+        "",
+        "    " + shown.replace("\n", "\n    "),
+        "",
+        "Hidden from Claude:",
+        *_rows(items),
+        "",
+        "Claude's reply will show you the real values.",
+        "Wrongly hidden?  /maskguard:allow \"text\"   ·   Missed one?  /maskguard:add-term \"text\"",
+    ])
+
+
+def blocked_prompt_notice(items: list[dict], copied: bool) -> str:
+    n = _count(items)
+    tail = "Masked prompt copied: press ⌘V, then Enter." if copied else "Open the details to copy the masked prompt."
+    return f"🛡️ maskguard hid {n} private value{'s' if n != 1 else ''}. {tail}"
+
+
+def preview_message(masked: str, items: list[dict]) -> str:
+    n = _count(items)
+    return "\n".join([f"🛡️ Preview: maskguard would hide {n} value{'s' if n != 1 else ''}. Nothing was sent.", "",
+                      "    " + marked(masked).replace("\n", "\n    "), "", "Hidden from Claude:", *_rows(items)])
+
+
+# ---------------------------------------------------------------------------
+# /maskguard:<cmd>
+# ---------------------------------------------------------------------------
+def _type_arg(args: list[str]) -> tuple[list[str], str | None]:
+    if "--type" in args:
+        i = args.index("--type")
+        t = args[i + 1] if i + 1 < len(args) else None
+        return args[:i] + args[i + 2:], t
+    return args, None
+
+
+def inapp_command(cmd: str, rest: str, args: list[str], sid: str) -> str:
+    if cmd == "help":
+        return ("maskguard commands (run on your computer; nothing is sent):\n"
+                "  /maskguard:status              what is protected in this session\n"
+                "  /maskguard:preview <text>      show how text would be masked\n"
+                "  /maskguard:vault [--reveal]    placeholders in this session (values only with --reveal)\n"
+                "  /maskguard:add-term <text> [--type T]   always mask this text\n"
+                "  /maskguard:allow <text>        never mask this text\n"
+                "  /maskguard:forget [--all]      delete this session's (or every session's) stored values\n"
+                "  /maskguard:pad                 link to the mask pad for Claude chat")
+    if cmd == "pad":
+        if PAD_URL:
+            return f"Mask pad for Claude chat: {PAD_URL}\nOpen it, type or paste your text, click Copy masked, and paste that into chat."
+        return f"The mask pad is the file {ROOT / 'pad' / 'maskpad.html'}: open it in your browser, or see the README."
+    if cmd == "preview":
+        if not rest.strip():
+            return "usage: /maskguard:preview <text>"
+        r = call({"op": "preview", "session": sid, "text": rest})
+        if not r["items"]:
+            return "Nothing to hide in that text. (Preview only, nothing was sent.)"
+        return preview_message(r["masked"], r["items"])
+    if cmd == "status":
+        r = call({"op": "status", "session": sid})
+        s = r.get("this_session") or {}
+        vault = s.get("vault") or {}
+        return "\n".join([
+            "maskguard: in-app mode ✓ (masking runs on this computer, in this session)",
+            f"this session: {sum(vault.values())} private value(s) hidden from Claude "
+            f"{'(' + ', '.join(f'{k} {v}' for k, v in vault.items()) + ')' if vault else ''}".rstrip(),
+            f"prompts stopped and masked: {s.get('prompts_blocked', 0)}   tool outputs masked: "
+            f"{s.get('tool_outputs_masked', 0)}   tool inputs restored: {s.get('tool_inputs_restored', 0)}",
+            ("values kept in: your macOS Keychain (encrypted), deleted "
+             + (f"{r['keep_days']:g} days after a session's last use" if r["keep_days"] > 0 else "when a session ends")
+             + f"; {r['stored_sessions']} session(s) stored" if r["storage"] == "keychain"
+             else "values kept in: memory only (lost if maskguard restarts)"),
+            *([f"⚠️ Keychain problem, working from memory: {r['store_error']}"] if r.get("store_error") else []),
+            "detectors on: " + ", ".join(r["detectors_on"]),
+        ])
+    if cmd == "vault":
+        items = call({"op": "vault", "session": sid})["items"]
+        if not items:
+            return "No values hidden in this session yet."
+        if "--reveal" in args:
+            return "\n".join(f"{i['placeholder']}  =  {show(i['value'], 120)}" for i in items)
+        return "\n".join(i["placeholder"] for i in items) + "\n(add --reveal to see the values; shown only to you)"
+    if cmd == "forget":
+        r = call({"op": "forget", "session": sid, "all": "--all" in args})
+        return ("Deleted the stored values of every session." if "--all" in args else
+                "Deleted this session's stored values. Placeholders already in the conversation can no longer be "
+                "turned back into real values.")
+    if cmd in ("add-term", "allow"):
+        args, t = _type_arg(args)
+        term = " ".join(args).strip()
+        if not term:
+            return f"usage: /maskguard:{cmd} <text>" + (" [--type TYPE]" if cmd == "add-term" else "")
+        if cmd == "add-term":
+            call({"op": "add_term", "term": term, "type": t or "CUSTOM"})
+            return f"Will always mask {term!r} (as {(t or 'CUSTOM').upper()}). Saved to ~/.maskguard/dictionary.toml."
+        call({"op": "allow", "term": term})
+        return f"Will never mask {term!r}. Saved to ~/.maskguard/dictionary.toml."
+    return f"unknown command {cmd!r}"
+
+
+def run_local_command(prompt: str, sid: str) -> str:
+    head, _, rest = prompt.partition(" ")
+    cmd = head.split(":", 1)[1].strip().lower()
+    if cmd not in COMMANDS:
+        return f"unknown maskguard command {cmd!r}. Try /maskguard:help"
+    try:
+        args = shlex.split(rest)
+    except ValueError:
+        args = rest.split()
+    if cmd in INAPP_COMMANDS and not proxy_routed():
+        try:
+            out = inapp_command(cmd, rest, args, sid)
+        except (Unavailable, OSError, ValueError) as e:
+            out = f"maskguard is not available: {e}"
+        return out[:MAX_REASON]
+    if cmd == "setup":  # pip can take minutes: run detached, report where to look
+        HOME.mkdir(parents=True, exist_ok=True)
+        log = open(HOME / "setup.log", "w")
+        subprocess.Popen([str(ROOT / "scripts" / "maskguard"), "setup", *args], stdout=log, stderr=log,
+                         stdin=subprocess.DEVNULL, start_new_session=True)
+        return ("Setup started in the background: installing pinned Python packages into ~/.maskguard/venv "
+                "(1–3 minutes; longer with --ner). Progress: ~/.maskguard/setup.log. Then run /maskguard:start.")
+    argv = [str(ROOT / "scripts" / "maskguard"), cmd, *args, "--plain"]
+    if cmd == "review":
+        argv.append("--once")
+    if cmd == "preview" and rest:
+        argv = [str(ROOT / "scripts" / "maskguard"), "preview", "--plain", rest]  # keep text verbatim
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=25, stdin=subprocess.DEVNULL)
+        out = (r.stdout + r.stderr).strip() or "(no output)"
+    except subprocess.TimeoutExpired:
+        out = "maskguard command timed out"
+    if len(out) > MAX_REASON:
+        out = out[:MAX_REASON] + "\n… (truncated; run `maskguard review` in a terminal for the full view)"
+    return out
+
+
+# ---------------------------------------------------------------------------
+# events
+# ---------------------------------------------------------------------------
+def withhold(obj):
+    """Replace every string with a notice (used when tool output can't be masked)."""
+    note = "[maskguard: this output was withheld because it could not be masked]"
+    if isinstance(obj, str):
+        return note
+    if isinstance(obj, list):
+        return [withhold(x) for x in obj]
+    if isinstance(obj, dict):
+        return {k: withhold(v) for k, v in obj.items()}
+    return obj
+
+
+def main() -> None:
+    data = json.load(sys.stdin)
+    event = data.get("hook_event_name")
+    sid = data.get("session_id") or "default"
+    mode = hook_mode()
+
+    if event == "UserPromptSubmit":
+        prompt = (data.get("prompt") or "").strip()
+        if prompt.lower().startswith("/maskguard:"):
+            emit({"decision": "block", "reason": TAG + "\n" + run_local_command(prompt, sid),
+                  "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "suppressOriginalPrompt": True}})
+        if mode == "off" or proxy_routed():
+            sys.exit(0)
+        if mode in ("block", "warn"):
+            problem = routing_problem()
+            if problem is None:
+                sys.exit(0)
+            if mode == "warn":
+                emit({"systemMessage": f"maskguard WARNING: {problem}. This prompt is NOT being masked."})
+            emit({"decision": "block", "reason": f"maskguard blocked this prompt: {problem}.{desktop_note()}"})
+        try:
+            r = call({"op": "mask_prompt", "session": sid, "text": data.get("prompt") or ""})
+        except (Unavailable, OSError, ValueError) as e:
+            emit({"decision": "block", "reason": f"{TAG}\nmaskguard could not check this prompt, so it was NOT "
+                                                 f"sent ({e}). Try again; /maskguard:status shows what's wrong.",
+                  "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "suppressOriginalPrompt": True}})
+        if not r["items"]:
+            sys.exit(0)
+        copied = copy_to_clipboard(r["masked"])
+        emit({"decision": "block", "reason": blocked_prompt_message(r["masked"], r["items"], copied),
+              "systemMessage": blocked_prompt_notice(r["items"], copied),
+              "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "suppressOriginalPrompt": True}})
+
+    if mode == "off" or event not in ("SessionStart", "PreToolUse", "PostToolUse", "MessageDisplay", "SessionEnd"):
+        sys.exit(0)
+    if event == "SessionEnd":
+        try:
+            _call({"op": "end", "session": sid}, 3)
+        except Exception:
+            pass
+        sys.exit(0)
+    if proxy_routed():
+        sys.exit(0)
+
+    if mode in ("block", "warn"):
+        if event != "PreToolUse":
+            sys.exit(0)
+        problem = routing_problem()
+        if problem is None:
+            sys.exit(0)
+        if mode == "warn":
+            emit({"systemMessage": f"maskguard WARNING: {problem}. Tool output will NOT be masked."})
+        emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                     "permissionDecisionReason": f"maskguard: {problem}"}})
+
+    # ---- in-app mode ----
+    if event == "SessionStart":
+        call({"op": "ping"})  # start the local process early
+        emit({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": SESSION_CONTEXT}})
+
+    if event == "PreToolUse":
+        tool_input = data.get("tool_input")
+        if "<<" not in json.dumps(tool_input, ensure_ascii=False):
+            sys.exit(0)
+        try:
+            r = call({"op": "unmask_obj", "session": sid, "obj": tool_input})
+        except (Unavailable, OSError, ValueError) as e:
+            emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                         "permissionDecisionReason": f"maskguard could not restore the real "
+                                                                     f"values for this tool call ({e})."}})
+        if r["unknown"]:
+            emit({"hookSpecificOutput": {
+                "hookEventName": "PreToolUse", "permissionDecision": "deny",
+                "permissionDecisionReason": "maskguard doesn't know the real value for " + ", ".join(r["unknown"])
+                + " (its memory was reset, e.g. after a restart). Ask the user to provide the value again."}})
+        if r["changed"]:
+            emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": r["obj"]}})
+        sys.exit(0)
+
+    if event == "PostToolUse":
+        resp = data.get("tool_response")
+        if resp is None:
+            sys.exit(0)
+        try:
+            r = call({"op": "mask_obj", "session": sid, "obj": resp})
+        except Exception:
+            emit({"hookSpecificOutput": {"hookEventName": "PostToolUse", "updatedToolOutput": withhold(resp)}})
+        if r["count"]:
+            emit({"hookSpecificOutput": {"hookEventName": "PostToolUse", "updatedToolOutput": r["obj"]}})
+        sys.exit(0)
+
+    if event == "MessageDisplay":
+        delta = data.get("delta") or ""
+        if "<<" not in delta and "```" not in delta and "~~~" not in delta:
+            sys.exit(0)  # nothing to reveal, and no code fence to keep track of
+        try:
+            r = call({"op": "reveal", "session": sid, "text": delta, "message": str(data.get("message_id", "")),
+                      "final": bool(data.get("final")), "style": setting("reveal_style", "underline")}, 5)
+        except Exception:
+            sys.exit(0)  # the placeholders are shown as they are
+        if r["changed"]:
+            emit({"hookSpecificOutput": {"hookEventName": "MessageDisplay", "displayContent": r["text"]}})
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception as e:  # fail closed
+        sys.stderr.write(f"maskguard hook error ({type(e).__name__}); blocking to be safe\n")
+        sys.exit(2)

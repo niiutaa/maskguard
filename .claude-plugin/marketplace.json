@@ -1,0 +1,14 @@
+{
+  "name": "maskguard-local",
+  "owner": {
+    "name": "Nikita"
+  },
+  "plugins": [
+    {
+      "name": "maskguard",
+      "source": "./",
+      "description": "Masks personal and secret data before it reaches the model, with human review."
+    }
+  ],
+  "description": "maskguard: masks personal data and secrets before prompts reach Claude."
+}
