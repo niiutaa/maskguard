@@ -9,7 +9,7 @@ from collections import OrderedDict
 from .. import placeholder as ph
 from ..config import DETECTORS, Config
 from ..vault import Vault
-from . import patterns
+from . import more, patterns
 from .base import Span, resolve
 
 ORDER = {name: i for i, name in enumerate(DETECTORS)}
@@ -53,7 +53,7 @@ class Engine:
         out: list[Span] = []
         # Always on (not configurable): required for spoof-proof unmasking.
         out += [Span(m.start(), m.end(), "LITERAL", "literal") for m in ph.TOLERANT_RE.finditer(text)]
-        for name, fn in patterns.REGEX_DETECTORS.items():
+        for name, fn in {**patterns.REGEX_DETECTORS, **more.MORE_DETECTORS}.items():
             if on.get(name):
                 out += [Span(s, e, t, name) for s, e, t in fn(text)]
         if on.get("entropy"):

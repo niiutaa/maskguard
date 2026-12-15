@@ -51,6 +51,8 @@ Paste and send. Claude works with the placeholders; its reply shows the real val
 
 **Everything else is automatic:**
 - **Files and command output** that Claude reads are masked before Claude sees them.
+- **PDF, Word, Excel and PowerPoint files** that Claude opens with Read are replaced by their masked text. One that can't be checked, such as a scan, is refused.
+- **Files attached with `@`** skip Claude Code's tool hooks. If one holds private data or is a document, maskguard stops the prompt and gives you the same prompt without the `@`, so Claude opens the file the masked way.
 - **Tool calls** (edits, new files, shell commands) get the real values put back just before they run, so your files contain real data. Your normal permission prompts still appear.
 - **Claude's replies** show real values on your screen. The conversation itself, and what Claude sees, keep the placeholders.
 - **The same value always gets the same placeholder** for the whole session.
@@ -65,9 +67,24 @@ Paste and send. Claude works with the placeholders; its reply shows the real val
 | `/maskguard:allow "<text>"` | Never mask this text (saved) |
 | `/maskguard:vault [--reveal]` | The placeholders in this session; `--reveal` shows the values, only to you |
 | `/maskguard:forget [--all]` | Delete this session's (or every session's) stored values |
+| `/maskguard:mask-file <file>` | Make a masked copy of a file, to attach in chat |
+| `/maskguard:restore-file <file>` | Put real values back into a file from chat |
 | `/maskguard:pad` | Link to the mask pad for Chat |
 
 Settings live in `~/.maskguard/config.toml` (created by you, optional): `copy_masked_prompt = false` stops the clipboard copy, `hook_mode = "off"` turns maskguard off without uninstalling.
+
+## Claude chat: masking on your Mac
+
+Claude chat can't run a plugin's hooks, so nothing there is masked automatically. Run `scripts/maskguard-helper install-menu` once to add these actions to your Mac:
+
+- **Text:** select what you typed and press **⌘⇧H** before you send it (or use Services → Mask with maskguard). The selection is replaced; the masked text is also copied, so ⌘V works where an app doesn't allow replacing.
+- **Files:** in Finder, right-click a file and choose **Mask file with maskguard** (under Quick Actions or Services). Attach the copy that ends in "(masked)".
+- **Replies:** select Claude's reply and press **⌘⇧U** (or use Services → Show real values with maskguard). For a file Claude made, use **Restore file with maskguard** in Finder.
+- **Copied text, in any app:** press ⌘C, then open **maskguard** (in the Applications folder of your home folder; keep it in the Dock). It masks the copied text so you can paste it, or shows a copied reply with its real values.
+
+The Claude app has no Services in its right-click menu; there they are in the menu bar, under **Claude → Services**.
+
+Masked copies of PDF, Word, Excel, PowerPoint, RTF and ODT files are plain text, so pictures, author names and revision history are left out. Text files (txt, md, csv, json, code) keep their type. Pictures, scanned PDFs and password-protected files can't be checked, so no copy is made. Chat placeholders are numbered from 1001, so they can't be confused with a Code session's. **Look over a masked copy before attaching it:** names in free text are easily missed.
 
 ## Using it in Chat: the mask pad
 
@@ -146,7 +163,7 @@ Report problems and ask questions in this repository's GitHub issues. Please nev
 
 Responses, both JSON and SSE streams, are unmasked in text blocks and in tool_use input (`input_json_delta`, with values JSON-escaped correctly). A placeholder split across stream chunks is held back until it completes or is ruled out, at most 64 characters, so streaming stays low-latency. `/v1/messages/count_tokens` is masked. The OpenAI-compatible `/v1/chat/completions` route covers messages, content parts and `tool_calls` arguments, streaming or not. Other GET routes pass through. Other POST routes are forwarded only if no detector fires.
 
-**Detectors:** emails, phone numbers, credit cards (Luhn), IBAN (mod-97), US SSN, UK NINO and national IDs found by context ("tax id: …"), passport numbers found by context, IPv4/IPv6 (except loopback), credentials in URLs, private-key blocks, JWTs, known API-key formats (Anthropic, OpenAI, AWS, GitHub, Slack, Google, Stripe, GitLab, npm, HF), `password=`/`token:`/`Bearer` assignments, values announced by a label (dates of birth after "born"/"DOB", card expiry and CVV, usernames, logins, passwords and PINs, account numbers, "launch/access/verification code is …"), basic street addresses, self-introduced names ("I am …", "my name is …"), Russian company and personal details (company names after АО/ООО/ПАО and similar, ИНН, КПП, ОГРН, СНИЛС, БИК, bank accounts, registration numbers, passport series and number, full names with patronymic or initials, «меня зовут …», and postal addresses), high-entropy tokens, your dictionary terms, and every value already in the vault. NER for names, orgs and places is optional and off by default (see [NER](#ner-names-organisations-places)). When matches overlap, the longest one wins.
+**Detectors:** emails, phone numbers, credit cards (Luhn), IBAN (mod-97), US SSN, UK NINO and national IDs found by context ("tax id: …"), passport numbers found by context, IPv4/IPv6 (except loopback), credentials in URLs, private-key blocks, JWTs, known API-key formats (Anthropic, OpenAI, AWS, GitHub, Slack, Google, Stripe, GitLab, npm, HF), `password=`/`token:`/`Bearer` assignments, values announced by a label (dates of birth after "born"/"DOB", card expiry and CVV, usernames, logins, passwords and PINs, account numbers, "launch/access/verification code is …"), basic street addresses, self-introduced names ("I am …", "my name is …"), Russian company and personal details (company names after АО/ООО/ПАО and similar, ИНН, КПП, ОГРН, СНИЛС, БИК, bank accounts, registration numbers, passport series and number, full names with patronymic or initials, «меня зовут …», and postal addresses), high-entropy tokens, your dictionary terms, and every value already in the vault. NER for names, orgs and places is optional and off by default (see [NER](#ner-names-organisations-places)). When matches overlap, the longest one wins. It also hides names next to an email or phone number or after a title, greeting or label; company names ending in Inc., LLC, Ltd or GmbH; local phone numbers; Telegram, Instagram, LinkedIn and other accounts; postcodes and labelled coordinates; contract, invoice, policy, driving licence and medical record numbers; VINs and licence plates; MAC addresses, IMEIs and serial numbers; SWIFT, routing and sort codes; salaries and diagnoses after a label; crypto wallets and seed phrases; keys of many more services, webhook and signed links; and internal host names.
 
 **Placeholders:** `<<TYPE_N>>`. The same value always gets the same placeholder within a session, so `<<PERSON_1>> emailed <<PERSON_2>>` stays coherent and prompt caching keeps working: identical input gives an identical payload. Any text in the input that already looks like a placeholder is itself masked as `<<LITERAL_n>>`. So every placeholder the model sees was minted by maskguard, and unmasking can't be spoofed by input text. If the model alters a placeholder (`<< email_1 >>`), it is still restored, and a warning counter goes up (`maskguard status`).
 
@@ -177,13 +194,14 @@ Responses, both JSON and SSE streams, are unmasked in text blocks and in tool_us
 ## Honest limitations
 
 - **Prompts need one paste in the Code tab.** Claude Code's hooks can stop a prompt but can't rewrite it, so maskguard stops it and gives you the masked version to send. Only the proxy masks prompts without that step.
-- **Chat isn't masked automatically.** Plugins can't change Chat messages; use the mask pad.
+- **Chat isn't masked automatically.** Plugins can't change Chat messages; use the right-click actions or the mask pad.
 - **Forgotten values can't be restored.** After `/maskguard:forget`, after `keep_days`, or on Linux after a restart, placeholders from earlier in a conversation can't be turned back into values; tool calls that use them are refused rather than run with the wrong data.
-- **Detectors miss things.** Regex and entropy rules catch structured data well and free text poorly. Apart from the patterns above (self-introductions, Russian full names and company names after a legal form), names, nicknames, company names and locations are only caught by your dictionary, by manual review, or by the optional NER, and NER misses things too. Review is there because detectors are imperfect.
+- **Detectors miss things.** Regex and entropy rules catch structured data well and free text poorly. Apart from the patterns above (names after a title, greeting or label or next to an email or phone, self-introductions, Russian full names and company names with a legal form), names, nicknames, company names and locations are only caught by your dictionary, by manual review, or by the optional NER, and NER misses things too. Review is there because detectors are imperfect.
 - **Context can still identify someone.** "The CFO of our 12-person startup in Reykjavík who ran the 2019 marathon" contains no PII token. Masking hides values, not meaning.
 - **Masking can reduce answer quality.** The model can't check an email's format, see whether two hostnames share a domain, or use the content of a masked string. Turn individual detectors off where they hurt more than they help.
 - **The proxy sees plaintext**, by design. So does Claude Code's local transcript (`~/.claude/projects/…`), which stores unmasked text.
-- **Attachments:** images and PDFs are stripped, not inspected (no OCR). Text inside a screenshot can't be masked. Use `"block"` if you'd rather be told.
+- **Pictures aren't inspected.** This includes screenshots you paste and image files Claude opens. Pictures and documents dropped or pasted into a Code session may not pass through the hooks at all: use a masked copy, or name the file in your prompt instead.
+- **Attachments (proxy):** images and PDFs are stripped, not inspected (no OCR). Text inside a screenshot can't be masked. Use `"block"` if you'd rather be told.
 - **Tool calls run with real values, including network tools.** That is the point of unmasking, but it means a `WebFetch`, `curl` in Bash, or MCP call that the model writes with `<<EMAIL_1>>` in a URL sends your real email to that third party. Review network tool calls in Claude Code's permission prompts. The prompt shows the real value.
 - **Not covered:** MCP servers that call remote services themselves (their traffic doesn't go through the proxy). Tool definitions. Other clients that don't use `ANTHROPIC_BASE_URL`.
 - **History edits break the prompt cache:** adding a new always-mask term changes how earlier turns are masked, so the next request misses the cache once.
@@ -219,7 +237,7 @@ pad/maskpad.html             the mask pad for Chat (also published as a Claude a
 config.template.toml
 src/maskguard/
   placeholder.py   grammar, tolerant matcher, streaming prefix test
-  detectors/       patterns.py (regex+validators, entropy), ner.py (spaCy, scoped + filtered), engine (__init__.py), base.py
+  detectors/       patterns.py (regex+validators, entropy), more.py (rule table shared with the mask pad: run tools/sync_pad.py after a change), ner.py (spaCy, scoped + filtered), engine (__init__.py), base.py
   inapp.py         the local process that holds each session's values for the hooks (Unix socket)
   keychain_store.py  saves each session's values in the macOS Keychain (via `security`, never on a command line)
   _toml.py         TOML reader for Python < 3.11

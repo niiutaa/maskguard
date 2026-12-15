@@ -44,9 +44,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 HOME = Path(os.environ.get("MASKGUARD_HOME", "~/.maskguard")).expanduser()
 PROXY_COMMANDS = {"setup", "start", "stop", "review", "mask", "unmask", "send", "reject", "open"}
-INAPP_COMMANDS = {"status", "preview", "vault", "add-term", "allow", "pad", "help", "forget"}
+INAPP_COMMANDS = {"status", "preview", "vault", "add-term", "allow", "pad", "help", "forget", "mask-file",
+                   "restore-file"}
 COMMANDS = PROXY_COMMANDS | INAPP_COMMANDS
 MAX_REASON = 20000
+CWD = None  # the session's folder, from the hook event
 TAG = "maskguard · only you can see this; nothing was sent to Claude"
 PAD_URL = os.environ.get("MASKGUARD_PAD_URL", "https://claude.ai/artifact/WarvbpAGzBpAL8pkQsYd5G")
 SESSION_CONTEXT = (
@@ -195,7 +197,9 @@ def copy_to_clipboard(text: str) -> bool:
     for argv in (["pbcopy"], ["wl-copy"], ["xclip", "-selection", "clipboard"]):
         if shutil.which(argv[0]):
             try:
-                subprocess.run(argv, input=text.encode("utf-8"), timeout=3, check=True)
+                # without a UTF-8 locale (login items, Services) pbcopy garbles non-English text
+                subprocess.run(argv, input=text.encode("utf-8"), timeout=3, check=True,
+                               env={**os.environ, "LC_ALL": "en_US.UTF-8"})
                 return True
             except (OSError, subprocess.SubprocessError):
                 return False
@@ -228,20 +232,24 @@ def marked(masked: str) -> str:
     return PH_ANY.sub(lambda m: "🔒" + m.group(), masked)
 
 
-def blocked_prompt_message(masked: str, items: list[dict], copied: bool) -> str:
+FILES_NOTE = ("Files attached with @ go to Claude without any masking, so maskguard removed the @ from: {}.\n"
+              "Claude will open them itself and see the masked text.")
+
+
+def blocked_prompt_message(masked: str, items: list[dict], copied: bool, files: list[str] = ()) -> str:
     n = _count(items)
     shown = marked(masked) if copied else masked  # if they must copy it from here, keep it clean
     how = "already on your clipboard: press ⌘V, then Enter" if copied else "copy it, paste it and press Enter"
     return "\n".join([
-        f"🛡️ maskguard hid {n} private value{'s' if n != 1 else ''}. Nothing was sent.",
+        (f"🛡️ maskguard hid {n} private value{'s' if n != 1 else ''}. Nothing was sent." if n or not files
+         else "🛡️ An attached file may hold private data. Nothing was sent."),
         "",
         f"Ready to send ({how}):",
         "",
         "    " + shown.replace("\n", "\n    "),
         "",
-        "Hidden from Claude:",
-        *_rows(items),
-        "",
+        *([FILES_NOTE.format(", ".join(files)), ""] if files else []),
+        *(["Hidden from Claude:", *_rows(items), ""] if items else []),
         "Claude's reply will show you the real values.",
         "Wrongly hidden?  /maskguard:allow \"text\"   ·   Missed one?  /maskguard:add-term \"text\"",
     ])
@@ -249,6 +257,9 @@ def blocked_prompt_message(masked: str, items: list[dict], copied: bool) -> str:
 
 def blocked_prompt_notice(items: list[dict], copied: bool) -> str:
     n = _count(items)
+    if not n:
+        return ("🛡️ maskguard stopped an unmasked file. "
+                + ("Safe prompt copied: press ⌘V, then Enter." if copied else "Open the details to copy the safe prompt."))
     tail = "Masked prompt copied: press ⌘V, then Enter." if copied else "Open the details to copy the masked prompt."
     return f"🛡️ maskguard hid {n} private value{'s' if n != 1 else ''}. {tail}"
 
@@ -257,6 +268,113 @@ def preview_message(masked: str, items: list[dict]) -> str:
     n = _count(items)
     return "\n".join([f"🛡️ Preview: maskguard would hide {n} value{'s' if n != 1 else ''}. Nothing was sent.", "",
                       "    " + marked(masked).replace("\n", "\n    "), "", "Hidden from Claude:", *_rows(items)])
+
+
+# ---------------------------------------------------------------------------
+# files
+# ---------------------------------------------------------------------------
+def filemask():
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))
+    from maskguard import filemask as fm
+    return fm
+
+
+MENTION_RE = re.compile(r'(?<!\S)@(?:"([^"\n]+)"|(\S+))')
+MAX_MENTION = 5 << 20
+
+
+def resolve(name: str) -> Path:
+    p = Path(name).expanduser()
+    return p if p.is_absolute() else Path(CWD or os.getcwd()) / p
+
+
+def detach_files(prompt: str, sid: str) -> tuple[str, list[str]]:
+    """Claude Code adds @-mentioned files to the conversation without running the tool hooks, so their
+    content would reach Claude unmasked.  Drop the @ for files that hold private data or can't be
+    checked: Claude then opens them with Read, where the hooks mask them."""
+    fm = None
+    files = []
+
+    def private(p: Path) -> bool:
+        nonlocal fm
+        fm = fm or filemask()
+        ext = p.suffix.lower()
+        if ext in fm.IMAGES:
+            return False  # pictures aren't inspected anywhere; see the README's limitations
+        if ext in fm.DOCS or p.stat().st_size > MAX_MENTION:
+            return True
+        try:
+            text = fm.decode_text(p.read_bytes())[0]
+        except fm.FileMaskError:
+            return True
+        return bool(call({"op": "preview", "session": sid, "text": text})["items"])
+
+    def repl(m: re.Match) -> str:
+        quoted, bare = m.group(1), m.group(2)
+        raw = quoted or bare
+        for cand in dict.fromkeys((raw, raw.rstrip(".,;:!?)»\"'"), re.sub(r"#L?\d+(?:-L?\d+)?$", "", raw))):
+            try:
+                if not cand or not resolve(cand).is_file():
+                    continue
+                if not private(resolve(cand)):
+                    return m.group(0)
+            except OSError:
+                pass  # can't be read here: don't let it go out unchecked
+            files.append(cand)
+            return f'"{quoted}"' if quoted else bare
+        return m.group(0)
+
+    return MENTION_RE.sub(repl, prompt), files
+
+
+def masked_copy_dir(sid: str) -> Path:
+    return HOME / "masked" / hashlib.sha256(sid.encode()).hexdigest()[:16]
+
+
+def masked_document(path: str, sid: str) -> str | None:
+    """For Read: PDF and Office files reach Claude as binary data the hooks can't mask.  Write their text,
+    masked, to a private folder and return that path (None: not such a file)."""
+    if Path(path).suffix.lower() not in (".pdf", ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm", ".doc",
+                                         ".rtf", ".odt"):
+        return None
+    src = resolve(path)
+    if not src.is_file():
+        return None  # let Read report it
+    fm = filemask()
+    text, _, _, notes = fm.read_document(src)
+    note = "".join(f" Note: {n}." for n in notes)
+    masked, _ = fm.mask_text(f"[maskguard: the text of {src.name}, with private values replaced by "
+                             f"placeholders.{note}]\n\n{text}", call, sid)
+    d = masked_copy_dir(sid)
+    d.mkdir(parents=True, exist_ok=True)
+    for x in (d.parent, d):
+        os.chmod(x, 0o700)
+    out = d / (fm.safe_stem(src.stem, call, sid) + "-" + hashlib.sha256(str(src).encode()).hexdigest()[:8] + ".txt")
+    fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(masked)
+    return str(out)
+
+
+def file_command(cmd: str, args: list[str]) -> str:
+    if not args:
+        return f"usage: /maskguard:{cmd} <file> [more files]"
+    fm = filemask()
+    out = []
+    for a in args:
+        try:
+            if cmd == "mask-file":
+                r = fm.mask_file(resolve(a), call)
+                out.append(f"✓ {r['path']}\n   {r['count']} private value(s) hidden. Look it over, then attach it in chat.")
+            else:
+                r = fm.restore_file(resolve(a), call)
+                left = f" {r['unknown']} placeholder(s) are unknown here and were left as they are." if r["unknown"] else ""
+                out.append(f"✓ {r['path']}\n   {r['count']} real value(s) put back.{left}")
+            out += [f"   Note: {n}." for n in r["notes"]]
+        except (fm.FileMaskError, OSError) as e:
+            out.append(f"✗ {a}: {e if isinstance(e, fm.FileMaskError) else e.strerror}. No file was made.")
+    return "\n".join(out)
 
 
 # ---------------------------------------------------------------------------
@@ -271,6 +389,8 @@ def _type_arg(args: list[str]) -> tuple[list[str], str | None]:
 
 
 def inapp_command(cmd: str, rest: str, args: list[str], sid: str) -> str:
+    if cmd in ("mask-file", "restore-file"):
+        return file_command(cmd, args)
     if cmd == "help":
         return ("maskguard commands (run on your computer; nothing is sent):\n"
                 "  /maskguard:status              what is protected in this session\n"
@@ -279,6 +399,8 @@ def inapp_command(cmd: str, rest: str, args: list[str], sid: str) -> str:
                 "  /maskguard:add-term <text> [--type T]   always mask this text\n"
                 "  /maskguard:allow <text>        never mask this text\n"
                 "  /maskguard:forget [--all]      delete this session's (or every session's) stored values\n"
+                "  /maskguard:mask-file <file>    make a masked copy to attach in Claude chat\n"
+                "  /maskguard:restore-file <file> put real values back into a file from Claude chat\n"
                 "  /maskguard:pad                 link to the mask pad for Claude chat")
     if cmd == "pad":
         if PAD_URL:
@@ -389,8 +511,25 @@ def withhold(obj):
     return obj
 
 
+def document_input(tool_input: dict, sid: str) -> dict | None:
+    """Read of a PDF/Office file -> Read of its masked text; denied when it can't be checked."""
+    try:
+        out = masked_document(tool_input["file_path"], sid)
+    except Exception as e:
+        why = str(e) if type(e).__name__ == "FileMaskError" else "maskguard couldn't read it"
+        emit({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": "deny",
+            "permissionDecisionReason": f"maskguard blocked this file because it can't be checked for private data: {why}. "
+                                        "Tell the user; don't try to read it another way."}})
+    if out is None:
+        return None
+    return {**{k: v for k, v in tool_input.items() if k != "pages"}, "file_path": out}
+
+
 def main() -> None:
+    global CWD
     data = json.load(sys.stdin)
+    CWD = data.get("cwd")
     event = data.get("hook_event_name")
     sid = data.get("session_id") or "default"
     mode = hook_mode()
@@ -410,15 +549,16 @@ def main() -> None:
                 emit({"systemMessage": f"maskguard WARNING: {problem}. This prompt is NOT being masked."})
             emit({"decision": "block", "reason": f"maskguard blocked this prompt: {problem}.{desktop_note()}"})
         try:
-            r = call({"op": "mask_prompt", "session": sid, "text": data.get("prompt") or ""})
+            text, files = detach_files(data.get("prompt") or "", sid)
+            r = call({"op": "mask_prompt", "session": sid, "text": text})
         except (Unavailable, OSError, ValueError) as e:
             emit({"decision": "block", "reason": f"{TAG}\nmaskguard could not check this prompt, so it was NOT "
                                                  f"sent ({e}). Try again; /maskguard:status shows what's wrong.",
                   "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "suppressOriginalPrompt": True}})
-        if not r["items"]:
+        if not r["items"] and not files:
             sys.exit(0)
         copied = copy_to_clipboard(r["masked"])
-        emit({"decision": "block", "reason": blocked_prompt_message(r["masked"], r["items"], copied),
+        emit({"decision": "block", "reason": blocked_prompt_message(r["masked"], r["items"], copied, files),
               "systemMessage": blocked_prompt_notice(r["items"], copied),
               "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "suppressOriginalPrompt": True}})
 
@@ -429,6 +569,7 @@ def main() -> None:
             _call({"op": "end", "session": sid}, 3)
         except Exception:
             pass
+        shutil.rmtree(masked_copy_dir(sid), ignore_errors=True)
         sys.exit(0)
     if proxy_routed():
         sys.exit(0)
@@ -451,7 +592,15 @@ def main() -> None:
 
     if event == "PreToolUse":
         tool_input = data.get("tool_input")
-        if "<<" not in json.dumps(tool_input, ensure_ascii=False):
+        read_path = tool_input.get("file_path") if (data.get("tool_name") == "Read"
+                                                    and isinstance(tool_input, dict)) else None
+        has_ph = "<<" in json.dumps(tool_input, ensure_ascii=False)
+        if not has_ph and not isinstance(read_path, str):
+            sys.exit(0)
+        if not has_ph:
+            doc = document_input(tool_input, sid)
+            if doc:
+                emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": doc}})
             sys.exit(0)
         try:
             r = call({"op": "unmask_obj", "session": sid, "obj": tool_input})
@@ -465,7 +614,8 @@ def main() -> None:
                 "permissionDecisionReason": "maskguard doesn't know the real value for " + ", ".join(r["unknown"])
                 + " (its memory was reset, e.g. after a restart). Ask the user to provide the value again."}})
         if r["changed"]:
-            emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": r["obj"]}})
+            obj = document_input(r["obj"], sid) if isinstance(read_path, str) else None
+            emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": obj or r["obj"]}})
         sys.exit(0)
 
     if event == "PostToolUse":

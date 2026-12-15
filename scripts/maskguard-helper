@@ -1,0 +1,4 @@
+#!/bin/sh
+# maskguard helper: the local side of the maskguard connector plugin. See CONNECTOR.md.
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m maskguard.helper "$@"

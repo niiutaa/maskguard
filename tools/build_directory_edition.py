@@ -22,10 +22,10 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "directory-edition"
 
 # the in-app runtime: what hooks/guard.py and `python -m maskguard.inapp` import
-RUNTIME = ["__init__.py", "_toml.py", "config.py", "vault.py", "placeholder.py", "inapp.py",
-           "keychain_store.py", "detectors/__init__.py", "detectors/base.py", "detectors/patterns.py",
+RUNTIME = ["__init__.py", "_toml.py", "config.py", "vault.py", "placeholder.py", "inapp.py", "filemask.py",
+           "keychain_store.py", "detectors/__init__.py", "detectors/base.py", "detectors/patterns.py", "detectors/more.py",
            "detectors/ner.py"]
-COMMANDS = ["status", "preview", "vault", "add-term", "allow", "forget", "pad", "help"]
+COMMANDS = ["status", "preview", "vault", "add-term", "allow", "forget", "mask-file", "restore-file", "pad", "help"]
 DOCS = ["LICENSE", "COMMERCIAL.md"]
 GUARD_SH = '#!/bin/sh\nexec python3 "${CLAUDE_PLUGIN_ROOT}/hooks/guard.py"\n'
 
@@ -64,6 +64,7 @@ def main() -> None:
         copy(f"src/maskguard/{rel}")
     for name in COMMANDS:
         copy(f"commands/{name}.md")
+    copy("skills/masked-text/SKILL.md")
     copy("pad/maskpad.html")
     for rel in DOCS:
         copy(rel)

@@ -19,8 +19,12 @@ from pathlib import Path
 from . import placeholder as ph
 
 
+CHAT_FIRST = 1001  # Claude chat numbers from here, so <<EMAIL_1001>> can't be mistaken for a Code session's <<EMAIL_1>>
+
+
 class Vault:
-    def __init__(self) -> None:
+    def __init__(self, first: int = 1) -> None:
+        self._first = first
         self._lock = threading.RLock()
         self._by_value: dict[str, str] = {}
         self._by_ph: dict[str, str] = {}
@@ -38,7 +42,7 @@ class Vault:
             if p is not None:
                 return p
             t = ph.sanitize_type(type_)
-            self._counters[t] += 1
+            self._counters[t] = max(self._counters[t] + 1, self._first)
             p = ph.make(t, self._counters[t])
             while p in self._by_ph:  # only possible after a restore
                 self._counters[t] += 1
@@ -118,7 +122,7 @@ class Vault:
 
     def clone(self) -> "Vault":
         """Throwaway copy for dry runs (/preview) so they mint nothing."""
-        v = Vault()
+        v = Vault(self._first)
         v._by_value, v._by_ph, v._counters = dict(self._by_value), dict(self._by_ph), Counter(self._counters)
         return v
 

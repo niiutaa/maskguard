@@ -1,0 +1,45 @@
+{
+  "name": "maskguard",
+  "displayName": "maskguard",
+  "version": "0.1.0",
+  "description": "Needs the free maskguard helper app on your computer. Hides emails, phone and card numbers, IDs, addresses, passwords and keys behind placeholders before Claude sees them, shows you every substitution and restores real values in edits and on screen. All masking runs in the helper on your computer; until it runs, prompts are blocked.",
+  "author": {
+    "name": "Nikita",
+    "url": "https://github.com/niiutaa"
+  },
+  "license": "LicenseRef-maskguard-Personal-Free-Commercial-Paid",
+  "keywords": [
+    "privacy",
+    "pii",
+    "masking",
+    "security"
+  ],
+  "homepage": "https://github.com/niiutaa/maskguard",
+  "repository": "https://github.com/niiutaa/maskguard",
+  "privacyPolicyUrl": "https://github.com/niiutaa/maskguard/blob/main/PRIVACY.md",
+  "userConfig": {
+    "helper_url": {
+      "type": "string",
+      "title": "maskguard helper address",
+      "description": "Shown by `maskguard-helper setup` on your computer, normally http://127.0.0.1:8791/mcp",
+      "default": "http://127.0.0.1:8791/mcp",
+      "required": true
+    },
+    "helper_key": {
+      "type": "string",
+      "title": "maskguard helper key",
+      "description": "Shown by `maskguard-helper setup`. Kept in Claude Code's credential store.",
+      "sensitive": true,
+      "required": true
+    }
+  },
+  "mcpServers": {
+    "helper": {
+      "type": "http",
+      "url": "${user_config.helper_url}",
+      "headers": {
+        "Authorization": "Bearer ${user_config.helper_key}"
+      }
+    }
+  }
+}

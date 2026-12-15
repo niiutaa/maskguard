@@ -26,7 +26,8 @@ from . import config as config_mod
 from . import keychain_store
 from . import placeholder as ph
 from .detectors import Engine
-from .vault import Vault
+from .filemask import CHAT_SESSION
+from .vault import CHAT_FIRST, Vault
 
 IDLE_EXIT_SECONDS = 24 * 3600
 MAX_REQUEST = 32 * 1024 * 1024
@@ -50,8 +51,8 @@ def socket_path(home: Path | None = None) -> Path:
 
 
 class Session:
-    def __init__(self, cfg) -> None:
-        self.vault = Vault()
+    def __init__(self, cfg, first: int = 1) -> None:
+        self.vault = Vault(first)
         self.engine = Engine(cfg, self.vault)
         self.used = time.time()
         self.saved_version = 0
@@ -86,6 +87,12 @@ class State:
         except Exception as e:  # keep working from memory
             self.store_error = f"{type(e).__name__}: {e}"
             self.log(f"keychain save failed: {self.store_error}")
+
+    def all_saved(self) -> bool:
+        """True when nothing would be lost if this process stopped now."""
+        with self.lock:
+            return all(s.vault.version == s.saved_version or not len(s.vault) for s in self.sessions.values()) and (
+                self.store is not None or not any(len(s.vault) for s in self.sessions.values()))
 
     def purge_old(self) -> None:
         if self.store is None:
@@ -122,7 +129,7 @@ class State:
             raise ValueError("missing session id")
         s = self.sessions.get(sid)
         if s is None:
-            s = self.sessions[sid] = Session(self.cfg)
+            s = self.sessions[sid] = Session(self.cfg, CHAT_FIRST if sid == CHAT_SESSION else 1)
             if self.store is not None:  # values from before a restart
                 try:
                     data = self.store.load(sid)
@@ -343,6 +350,16 @@ class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
 
 
+def _code_mtimes() -> dict[str, int]:
+    out = {}
+    for f in Path(__file__).parent.rglob("*.py"):
+        try:
+            out[str(f)] = f.stat().st_mtime_ns
+        except OSError:  # being replaced right now
+            out[str(f)] = 0
+    return out
+
+
 def serve(home: Path | None = None) -> int:
     home = home or config_mod.home()
     home.mkdir(parents=True, exist_ok=True)
@@ -368,16 +385,19 @@ def serve(home: Path | None = None) -> int:
     os.chmod(path, 0o600)
     srv.state = State()
 
+    code = _code_mtimes()
+
     def idle_watch():
         srv.state.purge_old()
         last_purge = time.time()
         while True:
-            time.sleep(60)
+            time.sleep(10)
             if time.time() - last_purge > 86400:
                 srv.state.purge_old()
                 last_purge = time.time()
-            if time.time() - srv.state.last_request > IDLE_EXIT_SECONDS:
-                srv.shutdown()
+            quiet = time.time() - srv.state.last_request
+            if quiet > IDLE_EXIT_SECONDS or (quiet > 5 and _code_mtimes() != code and srv.state.all_saved()):
+                srv.shutdown()  # after an update, the next request starts the new version
                 return
 
     threading.Thread(target=idle_watch, daemon=True).start()

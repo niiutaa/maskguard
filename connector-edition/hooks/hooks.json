@@ -1,0 +1,111 @@
+{
+  "description": "maskguard connector: every hook asks the maskguard helper on this computer (127.0.0.1). If the helper doesn't answer, prompts and tools are blocked.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:maskguard:helper",
+            "tool": "session_start",
+            "input": {
+              "session_id": "${session_id}",
+              "source": "${source}"
+            },
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:maskguard:helper",
+            "tool": "check_prompt",
+            "input": {
+              "session_id": "${session_id}",
+              "prompt": "${prompt}",
+              "cwd": "${cwd}"
+            },
+            "timeout": 60,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:maskguard:helper",
+            "tool": "restore_tool_input",
+            "input": {
+              "session_id": "${session_id}",
+              "tool_name": "${tool_name}",
+              "tool_input": "${tool_input}",
+              "cwd": "${cwd}"
+            },
+            "timeout": 120,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:maskguard:helper",
+            "tool": "mask_tool_output",
+            "input": {
+              "session_id": "${session_id}",
+              "tool_name": "${tool_name}",
+              "tool_response": "${tool_response}"
+            },
+            "timeout": 30,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "MessageDisplay": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:maskguard:helper",
+            "tool": "reveal_reply",
+            "input": {
+              "session_id": "${session_id}",
+              "message_id": "${message_id}",
+              "delta": "${delta}",
+              "final": "${final}"
+            },
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:maskguard:helper",
+            "tool": "session_end",
+            "input": {
+              "session_id": "${session_id}"
+            },
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
