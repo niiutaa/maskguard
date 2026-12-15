@@ -92,6 +92,8 @@ def manifest() -> dict:
         "homepage": base["homepage"],
         "repository": base["repository"],
         "privacyPolicyUrl": "https://github.com/niiutaa/maskguard/blob/main/PRIVACY.md",
+        "supportUrl": "https://github.com/niiutaa/maskguard/issues",
+        "documentationUrl": "https://github.com/niiutaa/maskguard/blob/main/lite-edition/README.md",
     }
 
 
