@@ -20,6 +20,7 @@ from . import placeholder as ph
 
 
 CHAT_FIRST = 1001  # Claude chat numbers from here, so <<EMAIL_1001>> can't be mistaken for a Code session's <<EMAIL_1>>
+FILES_FIRST = 50001  # and files Claude opens through the lite plugin from here
 
 
 class Vault:

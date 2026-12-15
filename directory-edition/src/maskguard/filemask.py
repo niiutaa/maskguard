@@ -25,6 +25,7 @@ from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape
 
 CHAT_SESSION = "chat"  # one shared set of placeholders for Claude chat; see vault.CHAT_FIRST
+FILES_SESSION = "files"  # files Claude opens itself (src/maskguard/filetools.py); Claude can restore only these
 MAX_FILE = 100 << 20
 MAX_TEXT = 20 << 20
 OFFICE = {".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm"}

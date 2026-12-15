@@ -88,3 +88,15 @@ def test_proxy_commands_explain_they_are_not_included(home):
     assert out["decision"] == "block" and "doesn't include" in out["reason"]
     code, out = run(home, {"hook_event_name": "UserPromptSubmit", "session_id": "e2", "prompt": "/maskguard:help"})
     assert "/maskguard:forget" in out["reason"]
+
+
+def test_front_matter_is_plain_quoted_lines():
+    """The directory refuses front matter that could be read two ways."""
+    import re
+    root = Path(__file__).resolve().parent.parent
+    files = [f for d in (".", "directory-edition", "connector-edition", "lite-edition") for p in ("commands/*.md", "skills/*/SKILL.md")
+             for f in (root / d).glob(p)]
+    assert len(files) > 30
+    for f in files:
+        for line in f.read_text("utf-8").split("---\n")[1].splitlines():
+            assert re.fullmatch(r'[a-z-]+: (?:[a-z-]+|"(?:[^"\\]|\\.)*")', line), (f, line)

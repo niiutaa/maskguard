@@ -1,5 +1,5 @@
 ---
-description: Put real values back into a file from Claude chat
+description: "Put real values back into a file from Claude chat"
 argument-hint: "<file>"
 ---
 <!-- maskguard runs this command locally in its UserPromptSubmit hook and blocks the prompt,

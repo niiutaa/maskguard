@@ -1,6 +1,6 @@
 ---
-description: Always hide this text (for example a client's name)
-argument-hint: "<text>" [--type T]
+description: "Always hide this text (for example a client's name)"
+argument-hint: "\"<text>\" [--type T]"
 ---
 <!-- maskguard runs this command on the user's computer (through its UserPromptSubmit hook and the
      maskguard helper) and blocks the prompt, so neither the command nor its output reaches the model.

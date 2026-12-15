@@ -1,6 +1,6 @@
 ---
-description: Make a masked copy of a file, to attach in Claude chat
-argument-hint: <file>
+description: "Make a masked copy of a file, to attach in Claude chat"
+argument-hint: "<file>"
 ---
 <!-- maskguard runs this command on the user's computer (through its UserPromptSubmit hook and the
      maskguard helper) and blocks the prompt, so neither the command nor its output reaches the model.

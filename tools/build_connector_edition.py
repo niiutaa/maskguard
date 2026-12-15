@@ -49,8 +49,7 @@ HOOKS = {
 
 COMMAND_BODY = """---
 description: {desc}
-argument-hint: {hint}
----
+{hint}---
 <!-- maskguard runs this command on the user's computer (through its UserPromptSubmit hook and the
      maskguard helper) and blocks the prompt, so neither the command nor its output reaches the model.
      This body is only seen if that hook is not active. -->
@@ -74,6 +73,11 @@ def hooks_json() -> dict:
     return {"description": "maskguard connector: every hook asks the maskguard helper on this computer "
                            "(127.0.0.1). If the helper doesn't answer, prompts and tools are blocked.",
             "hooks": out}
+
+
+def quoted(v: str) -> str:
+    """A front matter value the directory's check and Claude Code read the same way."""
+    return json.dumps(v, ensure_ascii=False)
 
 
 def manifest() -> dict:
@@ -128,8 +132,9 @@ def main() -> None:
     (OUT / "hooks/hooks.json").write_text(json.dumps(hooks_json(), indent=2) + "\n")
     (OUT / "commands").mkdir()
     for name, desc in COMMANDS.items():
+        hint = f"argument-hint: {quoted(HINTS[name])}\n" if HINTS.get(name) else ""
         (OUT / "commands" / f"{name}.md").write_text(
-            COMMAND_BODY.format(name=name, desc=desc, hint=HINTS.get(name, "")))
+            COMMAND_BODY.format(name=name, desc=quoted(desc), hint=hint))
     (OUT / "skills/masked-text").mkdir(parents=True)
     shutil.copyfile(ROOT / "skills/masked-text/SKILL.md", OUT / "skills/masked-text/SKILL.md")
     for rel in DOCS:

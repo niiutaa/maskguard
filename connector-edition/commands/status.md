@@ -1,6 +1,5 @@
 ---
-description: Show what maskguard has hidden in this session
-argument-hint: 
+description: "Show what maskguard has hidden in this session"
 ---
 <!-- maskguard runs this command on the user's computer (through its UserPromptSubmit hook and the
      maskguard helper) and blocks the prompt, so neither the command nor its output reaches the model.

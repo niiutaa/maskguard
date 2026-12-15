@@ -1,6 +1,5 @@
 ---
-description: Approve and forward the held request exactly as last previewed
-argument-hint: 
+description: "Approve and forward the held request exactly as last previewed"
 ---
 <!-- maskguard runs this command locally in its UserPromptSubmit hook and blocks the prompt,
      so neither the command nor its output reaches the model. This body is only seen if

@@ -145,8 +145,12 @@ def reveal(text: str, other: str | None = None) -> str:
     if not phs:
         return dialog("There are no placeholders such as <<EMAIL_1001>> in the selected text.")
     g = guard()
-    r = g.call({"op": "unmask_obj", "session": fm.CHAT_SESSION, "obj": text})
-    real, unknown = r["obj"], r["unknown"]
+    values = {}
+    for session in (fm.CHAT_SESSION, fm.FILES_SESSION):
+        left = [p for p in phs if p not in values]
+        got = g.call({"op": "unmask_obj", "session": session, "obj": left})["obj"] if left else []
+        values.update({p: v for p, v in zip(left, got) if v != p})
+    real, unknown = fm.PH_RE.sub(lambda m: values.get(m.group(), m.group()), text), [p for p in phs if p not in values]
     note = (f"\n\n{len(unknown)} placeholder(s) are unknown here: made by the mask pad or a Code session, "
             "or deleted." if unknown else "")
     short = real if len(real) <= 1500 else real[:1500] + "…\n\n(Press Copy for the full text.)"

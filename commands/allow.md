@@ -1,6 +1,6 @@
 ---
-description: Never mask a term; saved to your allowlist
-argument-hint: <term>
+description: "Never mask a term; saved to your allowlist"
+argument-hint: "<term>"
 ---
 <!-- maskguard runs this command locally in its UserPromptSubmit hook and blocks the prompt,
      so neither the command nor its output reaches the model. This body is only seen if

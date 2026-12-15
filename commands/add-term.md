@@ -1,6 +1,6 @@
 ---
-description: Always mask a term (client names, codenames); saved to your dictionary
-argument-hint: <term> [--type TYPE]
+description: "Always mask a term (client names, codenames); saved to your dictionary"
+argument-hint: "<term> [--type TYPE]"
 ---
 <!-- maskguard runs this command locally in its UserPromptSubmit hook and blocks the prompt,
      so neither the command nor its output reaches the model. This body is only seen if

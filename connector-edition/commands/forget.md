@@ -1,6 +1,6 @@
 ---
-description: Delete this session's (or every session's) stored values
-argument-hint: [--all]
+description: "Delete this session's (or every session's) stored values"
+argument-hint: "[--all]"
 ---
 <!-- maskguard runs this command on the user's computer (through its UserPromptSubmit hook and the
      maskguard helper) and blocks the prompt, so neither the command nor its output reaches the model.

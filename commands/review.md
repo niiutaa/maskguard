@@ -1,6 +1,5 @@
 ---
-description: Show the request held for review (highlighted spans + exact masked payload)
-argument-hint: 
+description: "Show the request held for review (highlighted spans + exact masked payload)"
 ---
 <!-- maskguard runs this command locally in its UserPromptSubmit hook and blocks the prompt,
      so neither the command nor its output reaches the model. This body is only seen if

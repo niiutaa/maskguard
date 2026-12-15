@@ -1,6 +1,5 @@
 ---
-description: Start the maskguard proxy and print the ANTHROPIC_BASE_URL to use
-argument-hint: 
+description: "Start the maskguard proxy and print the ANTHROPIC_BASE_URL to use"
 ---
 <!-- maskguard runs this command locally in its UserPromptSubmit hook and blocks the prompt,
      so neither the command nor its output reaches the model. This body is only seen if

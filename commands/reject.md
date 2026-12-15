@@ -1,6 +1,5 @@
 ---
-description: Reject the held request (nothing is sent)
-argument-hint: 
+description: "Reject the held request (nothing is sent)"
 ---
 <!-- maskguard runs this command locally in its UserPromptSubmit hook and blocks the prompt,
      so neither the command nor its output reaches the model. This body is only seen if

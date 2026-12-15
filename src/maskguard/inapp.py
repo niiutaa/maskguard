@@ -26,8 +26,8 @@ from . import config as config_mod
 from . import keychain_store
 from . import placeholder as ph
 from .detectors import Engine
-from .filemask import CHAT_SESSION
-from .vault import CHAT_FIRST, Vault
+from .filemask import CHAT_SESSION, FILES_SESSION
+from .vault import CHAT_FIRST, FILES_FIRST, Vault
 
 IDLE_EXIT_SECONDS = 24 * 3600
 MAX_REQUEST = 32 * 1024 * 1024
@@ -129,7 +129,7 @@ class State:
             raise ValueError("missing session id")
         s = self.sessions.get(sid)
         if s is None:
-            s = self.sessions[sid] = Session(self.cfg, CHAT_FIRST if sid == CHAT_SESSION else 1)
+            s = self.sessions[sid] = Session(self.cfg, {CHAT_SESSION: CHAT_FIRST, FILES_SESSION: FILES_FIRST}.get(sid, 1))
             if self.store is not None:  # values from before a restart
                 try:
                     data = self.store.load(sid)

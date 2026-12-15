@@ -1,6 +1,6 @@
 ---
-description: Add a mask to the held request: TEXT or SEG:START-END [--type TYPE]
-argument-hint: <text | seg:start-end> [--type TYPE]
+description: "Add a mask to the held request: TEXT or SEG:START-END [--type TYPE]"
+argument-hint: "<text | seg:start-end> [--type TYPE]"
 ---
 <!-- maskguard runs this command locally in its UserPromptSubmit hook and blocks the prompt,
      so neither the command nor its output reaches the model. This body is only seen if

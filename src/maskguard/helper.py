@@ -11,14 +11,17 @@ options. That server is this helper, running on the user's own computer:
   the clipboard copy behave the same. Both editions share the same local maskguard process and values.
 * It never logs request or response bodies, and it makes no network connections.
 
-Claude can see the plugin's MCP tools too. A tool that restores or reveals values must never answer
+The small plugin without hooks (lite-edition/) uses the same helper at /files, with a second key that opens
+nothing else. Claude calls those tools itself, and they never return a real value: see filetools.py.
+
+Claude can see the connector plugin's MCP tools too. A tool that restores or reveals values must never answer
 Claude itself, so the PreToolUse hook denies every call Claude makes to these tools (see _self_call).
 
     python3 -m maskguard.helper setup      create the key, start the helper at login (macOS), show options
     python3 -m maskguard.helper install-menu   only the right-click actions, e.g. next to the full plugin
     python3 -m maskguard.helper show       show the address and key to enter in the plugin's options
     python3 -m maskguard.helper serve      run in the foreground
-    python3 -m maskguard.helper status | uninstall
+    python3 -m maskguard.helper status | add-term | uninstall
 """
 from __future__ import annotations
 
@@ -35,7 +38,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import menu
+from . import filemask, filetools, menu
 
 ROOT = Path(__file__).resolve().parents[2]
 GUARD = ROOT / "hooks" / "guard.py"
@@ -70,7 +73,12 @@ JSON_FIELDS = ("tool_input", "tool_response")
 def load_conf() -> dict | None:
     try:
         c = json.loads(CONF.read_text())
-        return c if c.get("key") and c.get("port") else None
+        if not (c.get("key") and c.get("port")):
+            return None
+        if not c.get("files_key"):  # set up before the lite plugin existed
+            c["files_key"] = secrets.token_urlsafe(32)
+            save_conf(c)
+        return c
     except (OSError, ValueError):
         return None
 
@@ -84,8 +92,8 @@ def save_conf(conf: dict) -> None:
     os.chmod(CONF, 0o600)
 
 
-def address(port: int) -> str:
-    return f"http://127.0.0.1:{port}/mcp"
+def address(port: int, path: str = "/mcp") -> str:
+    return f"http://127.0.0.1:{port}{path}"
 
 
 # ---------------------------------------------------------------------------
@@ -157,7 +165,18 @@ def tool_list() -> list:
     return out
 
 
-def rpc(msg: dict) -> dict | None:
+def call_hook(name: str, args: dict) -> str:
+    return json.dumps(handle_tool(name, args), ensure_ascii=False)
+
+
+HOOK_API = (TOOLS, tool_list, call_hook, "maskguard's hooks call these tools. Don't call them yourself.")
+FILES_API = (filetools.TOOLS, filetools.tool_list, filetools.run,
+             "Open the user's files with read_masked, so private data stays on their computer. Copy placeholders such as "
+             "<<EMAIL_50001>> exactly. Never open a restored copy.")
+
+
+def rpc(msg: dict, api=HOOK_API) -> dict | None:
+    tools, listing, run, about = api
     mid, method = msg.get("id"), msg.get("method")
     if mid is None:
         return None  # notification
@@ -165,19 +184,20 @@ def rpc(msg: dict) -> dict | None:
         result = {"protocolVersion": (msg.get("params") or {}).get("protocolVersion", "2025-06-18"),
                   "capabilities": {"tools": {}},
                   "serverInfo": {"name": "maskguard-helper", "version": VERSION},
-                  "instructions": "maskguard's hooks call these tools. Don't call them yourself."}
+                  "instructions": about}
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": tool_list()}
+        result = {"tools": listing()}
     elif method == "tools/call":
         p = msg.get("params") or {}
         name = p.get("name")
-        if name not in TOOLS:
+        if name not in tools:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "unknown tool"}}
         try:
-            out = handle_tool(name, p.get("arguments") or {})
-            result = {"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}]}
+            result = {"content": [{"type": "text", "text": run(name, p.get("arguments") or {})}]}
+        except filemask.FileMaskError as e:  # written to be shown, never holds file content
+            result = {"isError": True, "content": [{"type": "text", "text": f"maskguard: {e}. Nothing was read or saved."}]}
         except Exception as e:
             result = {"isError": True, "content": [{"type": "text", "text": f"maskguard error ({type(e).__name__})"}]}
     else:
@@ -185,9 +205,9 @@ def rpc(msg: dict) -> dict | None:
     return {"jsonrpc": "2.0", "id": mid, "result": result}
 
 
-def make_handler(key: str, port: int):
+def make_handler(key: str, port: int, files_key: str = ""):
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}", "127.0.0.1", "localhost"}
-    want = f"Bearer {key}".encode()
+    doors = {"/mcp": (key, HOOK_API), "/files": (files_key, FILES_API)}  # each key opens only its own door
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "maskguard-helper"
@@ -205,8 +225,9 @@ def make_handler(key: str, port: int):
             if self.headers.get("Host", "") not in hosts or self.headers.get("Origin"):
                 self._empty(403)
                 return False
+            want, self.api = doors.get(self.path.split("?")[0], (key, None))
             got = self.headers.get("Authorization", "").encode()
-            if not hmac.compare_digest(got, want):
+            if not want or not hmac.compare_digest(got, f"Bearer {want}".encode()):
                 self._empty(401)
                 return False
             return True
@@ -222,7 +243,7 @@ def make_handler(key: str, port: int):
         def do_POST(self):
             if not self._allowed():
                 return
-            if self.path.split("?")[0] != "/mcp":
+            if self.api is None:
                 return self._empty(404)
             n = int(self.headers.get("Content-Length") or 0)
             if n <= 0 or n > MAX_BODY:
@@ -232,7 +253,7 @@ def make_handler(key: str, port: int):
             except ValueError:
                 return self._empty(400)
             batch = isinstance(body, list)
-            replies = [r for r in (rpc(m) for m in (body if batch else [body]) if isinstance(m, dict)) if r]
+            replies = [r for r in (rpc(m, self.api) for m in (body if batch else [body]) if isinstance(m, dict)) if r]
             if not replies:
                 return self._empty(202)
             data = json.dumps(replies if batch else replies[0], ensure_ascii=False).encode()
@@ -252,7 +273,7 @@ def serve(port: int | None = None) -> int:
         print("maskguard helper is not set up yet. Run: maskguard-helper setup", file=sys.stderr)
         return 1
     port = port or int(conf["port"])
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(conf["key"], port))
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(conf["key"], port, conf["files_key"]))
     httpd.daemon_threads = True
     print(f"maskguard helper listening on {address(port)}", flush=True)
     try:
@@ -331,14 +352,20 @@ def options_text(conf: dict) -> str:
         f"  maskguard helper address:  {address(conf['port'])}",
         f"  maskguard helper key:      {conf['key']}",
         "",
-        "Keep the key private: anything that has it can ask the helper to reveal masked values.",
+        "For the small plugin from the Claude directory (maskguard lite) enter these instead:",
+        "",
+        f"  maskguard helper address:  {address(conf['port'], '/files')}",
+        f"  maskguard helper key:      {conf['files_key']}",
+        "",
+        "Keep the keys private. The first can ask the helper to reveal masked values; the second can't.",
     ])
 
 
 def cmd_setup(args) -> int:
     conf = load_conf()
     if conf is None or args.new_key or (args.port and args.port != conf["port"]):
-        conf = {"port": args.port or (conf or {}).get("port") or DEFAULT_PORT, "key": secrets.token_urlsafe(32)}
+        conf = {"port": args.port or (conf or {}).get("port") or DEFAULT_PORT, "key": secrets.token_urlsafe(32),
+                "files_key": secrets.token_urlsafe(32)}
         save_conf(conf)
     try:
         started = install_login_item() if not args.no_login_item else False
@@ -402,6 +429,19 @@ def cmd_status(args) -> int:
     return 0 if ok else 1
 
 
+def cmd_add_term(args) -> int:
+    """Asks for the text, so it doesn't end up in the shell's history or the process list."""
+    from . import config, placeholder
+    term = input("Text to always hide (for example a client's name): ").strip()
+    if len(term) < 2:
+        print("Nothing was added.")
+        return 1
+    kind = input("Kind, one word [PERSON]: ").strip() or "PERSON"
+    config.persist_dictionary(add_term=(term, placeholder.sanitize_type(kind)))
+    print("Added. maskguard hides it from now on.")
+    return 0
+
+
 def cmd_uninstall(args) -> int:
     if PLIST.exists():
         _launchctl("bootout", f"gui/{os.getuid()}/{LABEL}")
@@ -430,6 +470,7 @@ def main(argv=None) -> int:
     sub.add_parser("install-menu", help="only add the right-click actions (for chat)").set_defaults(fn=cmd_install_menu)
     sub.add_parser("show", help="show the address and key for the plugin's options").set_defaults(fn=cmd_show)
     sub.add_parser("status", help="is the helper running?").set_defaults(fn=cmd_status)
+    sub.add_parser("add-term", help="always hide a name or other text (it asks for it)").set_defaults(fn=cmd_add_term)
     u = sub.add_parser("uninstall", help="stop it and remove it from login items")
     u.add_argument("--forget-key", action="store_true")
     u.set_defaults(fn=cmd_uninstall)

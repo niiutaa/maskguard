@@ -1,6 +1,6 @@
 ---
-description: Remove a false-positive mask (span number) from the held request
-argument-hint: <span number>
+description: "Remove a false-positive mask (span number) from the held request"
+argument-hint: "<span number>"
 ---
 <!-- maskguard runs this command locally in its UserPromptSubmit hook and blocks the prompt,
      so neither the command nor its output reaches the model. This body is only seen if

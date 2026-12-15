@@ -1,6 +1,6 @@
 ---
 name: masked-text
-description: Work with text and files masked by maskguard. Use when a message, file or tool output contains placeholders such as <<EMAIL_1>> or <<PERSON_1001>>, or when the user asks how to hide private data, mask a file or message, or get the real values back.
+description: "Work with text and files masked by maskguard. Use when a message, file or tool output contains placeholders such as <<EMAIL_1>> or <<PERSON_1001>>, or when the user asks how to hide private data, mask a file or message, or get the real values back."
 ---
 
 # Masked text

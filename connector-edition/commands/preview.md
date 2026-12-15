@@ -1,6 +1,6 @@
 ---
-description: Show how text would be masked, without sending anything
-argument-hint: <text>
+description: "Show how text would be masked, without sending anything"
+argument-hint: "<text>"
 ---
 <!-- maskguard runs this command on the user's computer (through its UserPromptSubmit hook and the
      maskguard helper) and blocks the prompt, so neither the command nor its output reaches the model.

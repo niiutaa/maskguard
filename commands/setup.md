@@ -1,6 +1,6 @@
 ---
-description: Install maskguard's pinned Python dependencies into ~/.maskguard/venv (add --ner for name detection)
-argument-hint: [--ner]
+description: "Install maskguard's pinned Python dependencies into ~/.maskguard/venv (add --ner for name detection)"
+argument-hint: "[--ner]"
 ---
 <!-- maskguard runs this command locally in its UserPromptSubmit hook and blocks the prompt,
      so neither the command nor its output reaches the model. This body is only seen if

@@ -1,6 +1,5 @@
 ---
-description: Get the mask pad: mask text yourself before pasting it into Claude chat
-argument-hint: 
+description: "Get the mask pad: mask text yourself before pasting it into Claude chat"
 ---
 <!-- maskguard runs this command locally in its UserPromptSubmit hook and blocks the prompt,
      so neither the command nor its output reaches the model. This body is only seen if

@@ -1,6 +1,5 @@
 ---
-description: List maskguard commands
-argument-hint: 
+description: "List maskguard commands"
 ---
 <!-- maskguard runs this command locally in its UserPromptSubmit hook and blocks the prompt,
      so neither the command nor its output reaches the model. This body is only seen if

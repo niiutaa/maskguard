@@ -1,5 +1,5 @@
 ---
-description: Make a masked copy of a file, to attach in Claude chat
+description: "Make a masked copy of a file, to attach in Claude chat"
 argument-hint: "<file>"
 ---
 <!-- maskguard runs this command locally in its UserPromptSubmit hook and blocks the prompt,

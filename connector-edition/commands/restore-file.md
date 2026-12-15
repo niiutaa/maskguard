@@ -1,6 +1,6 @@
 ---
-description: Put real values back into a file from Claude chat
-argument-hint: <file>
+description: "Put real values back into a file from Claude chat"
+argument-hint: "<file>"
 ---
 <!-- maskguard runs this command on the user's computer (through its UserPromptSubmit hook and the
      maskguard helper) and blocks the prompt, so neither the command nor its output reaches the model.

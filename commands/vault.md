@@ -1,6 +1,6 @@
 ---
-description: Show placeholder types and counts (values only with --reveal, shown only to you)
-argument-hint: [--reveal]
+description: "Show placeholder types and counts (values only with --reveal, shown only to you)"
+argument-hint: "[--reveal]"
 ---
 <!-- maskguard runs this command locally in its UserPromptSubmit hook and blocks the prompt,
      so neither the command nor its output reaches the model. This body is only seen if
