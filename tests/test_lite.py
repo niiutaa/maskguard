@@ -119,3 +119,10 @@ def test_plugin_holds_no_hooks_or_code_and_says_what_it_does_not_do():
     assert not {"mcpServers", "userConfig", "lspServers"} & set(m) and not (LITE / ".mcp.json").exists()
     assert FILES_NAME in (LITE / "skills/private-files/SKILL.md").read_text()
     assert "does not mask anything automatically" in (LITE / "README.md").read_text()
+
+
+def test_sample_file_does_what_the_readme_says(helper):
+    text, err = tool(helper, "read_masked", path=str(LITE / "examples/sample-customers.md"))
+    assert not err and "8 private value(s)" in text
+    assert not any(v in text for v in ("Jane", "Peter", "example.com", "example.org", "555", "4111"))
+    assert "240 USD" in text and "<<PERSON_50001>>" in text

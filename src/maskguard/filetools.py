@@ -26,12 +26,12 @@ _PATH = {"type": "string", "description": "Absolute path of the file on the user
 TOOLS = {
     "read_masked": ("Read a file with private data hidden", True,
                     "Reads a file on the user's computer (text, code, CSV, PDF, Word, Excel, PowerPoint, RTF, ODT) and "
-                    "returns its text with personal data and secrets replaced by placeholders such as <<EMAIL_50001>>. "
+                    "returns its text with the personal data and secrets it detects replaced by placeholders such as <<EMAIL_50001>>. "
                     "Use it instead of Read, cat or any other tool for every file that may hold private data. Long "
                     "files come in parts.",
                     {"path": _PATH, "part": {"type": "integer", "minimum": 1, "description": "Which part, from 1"}}),
     "mask_file": ("Make a masked copy of a file", False,
-                  "Saves a copy of a file next to it with personal data and secrets replaced by placeholders, and "
+                  "Saves a copy of a file next to it with the personal data and secrets it detects replaced by placeholders, and "
                   "returns the copy's path. The original is not changed.", {"path": _PATH}),
     "restore_file": ("Put real values back into a file", False,
                      "Saves a copy of a file next to it with placeholders replaced by the real values, for the user. "

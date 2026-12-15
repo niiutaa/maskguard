@@ -32,6 +32,14 @@ Don't use this plugin together with the full maskguard, which already does all o
 2. `Read contract.pdf with maskguard and draft a reply letter as reply.txt, then put the real values back.` You get `reply (restored).txt` with the real names.
 3. `/maskguard-lite:mask-file ~/Documents/report.docx` makes a masked copy you can attach in Claude chat.
 
+## Try it with the sample file
+
+The download has a file with invented data: `lite-edition/examples/sample-customers.md`. No account is needed.
+
+1. Start a new session and type `/maskguard-lite:read` followed by the full path of that file. Claude says that 8 private values are hidden.
+2. Ask `Who still owes money, and how much? Write a reminder to them in reminder.txt.` Claude answers with placeholders such as `<<PERSON_50001>>`.
+3. Type `/maskguard-lite:restore-file` followed by the full path of `reminder.txt`. Open `reminder (restored).txt` yourself: it holds the invented name.
+
 ## Commands
 
 | Command | What it does |
@@ -68,9 +76,18 @@ Claude can then open files in `~/Private` only through maskguard. A shell comman
 
 maskguard reduces exposure; it is not a guarantee. Names in the middle of a sentence are easily missed: hide them always by running `scripts/maskguard-helper add-term` in Terminal, which asks for the name. Pictures, scanned PDFs and password-protected files can't be checked, so they're refused.
 
+## Troubleshooting
+
+- **Claude says the program isn't connected.** Run `scripts/maskguard-helper connect` again from the downloaded folder, then start a new session. `claude mcp list` should show `maskguard-files`.
+- **"Claude Code wasn't found."** Open the Code tab of the Claude app once, or install Claude Code, then run `connect` again.
+- **`python3` is missing.** On macOS, run `xcode-select --install`. On Linux, install Python 3.9 or newer.
+- **A file is refused.** Claude tells you why. Pictures, scanned or password-protected files, hidden files and `~/Library` are always refused. If it says the file can't be read, check in System Settings → Privacy & Security → Files and Folders that Claude or your terminal may open that folder.
+- **A value wasn't hidden.** Add it with `scripts/maskguard-helper add-term`, then open the file again in a new session. What Claude has already seen can't be taken back.
+- **A placeholder stays in the restored file.** It was changed, made in another tool, or not used for 30 days. Open the original file with maskguard again and redo the step.
+
 ## Support
 
-Report problems in the GitHub issues of github.com/niiutaa/maskguard. Never paste real personal data or secrets into an issue.
+Report problems in the GitHub issues of github.com/niiutaa/maskguard. Never paste real personal data or secrets into an issue. Report security problems privately: see github.com/niiutaa/maskguard/blob/main/SECURITY.md.
 
 ## License
 

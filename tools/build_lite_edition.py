@@ -83,9 +83,10 @@ def manifest() -> dict:
         "name": PLUGIN,
         "displayName": "maskguard lite",
         "version": base["version"],
-        "description": ("Lets Claude open your files with emails, names, card numbers, IDs and passwords replaced by placeholders, "
-                        "and puts the real values back on your computer. Needs the free maskguard program, installed separately. Doesn't mask "
-                        "automatically: what you type, and files opened in other ways, are not masked."),
+        "description": ("Lets Claude open your files with the emails, phone and card numbers, IDs, passwords and labeled names it detects "
+                        "replaced by placeholders, and puts the real values back on your computer. Can miss values, especially names inside "
+                        "sentences. Needs the free maskguard program, installed separately. Doesn't mask automatically: what you type, "
+                        "and files opened in other ways, are not masked."),
         "author": base["author"],
         "license": base["license"],
         "keywords": ["privacy", "pii", "masking", "files"],
@@ -117,6 +118,7 @@ def main() -> None:
     for rel in DOCS:
         shutil.copyfile(ROOT / rel, OUT / rel)
     shutil.copyfile(ROOT / "tools/README.lite.md", OUT / "README.md")
+    shutil.copytree(ROOT / "tools/lite-examples", OUT / "examples")
     print(f"built lite-edition: {sum(p.is_file() for p in OUT.rglob('*'))} files")
 
 
