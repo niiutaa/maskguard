@@ -5,7 +5,7 @@ description: "Open files on the user's computer with private data hidden, using 
 
 # Private files with maskguard
 
-maskguard's tools open files on the user's computer and hide personal data and secrets before you see them. Placeholders such as `<<EMAIL_50001>>` stand for the real values; the same placeholder is always the same value.
+The tools of the `maskguard-files` server open files on the user's computer and hide personal data and secrets before you see them. Placeholders such as `<<EMAIL_50001>>` stand for the real values; the same placeholder is always the same value.
 
 ## Opening files
 

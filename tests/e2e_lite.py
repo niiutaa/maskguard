@@ -20,7 +20,7 @@ from pathlib import Path
 
 from e2e_connector import CARD, EMAIL, REPO, FakeAPI, free_port
 
-T = "mcp__plugin_maskguard-lite_files__"
+T = "mcp__maskguard-files__"
 PRIVATE = "chat.secret@example.org"
 
 
@@ -48,23 +48,15 @@ def main() -> int:
     (work / "notes.txt").write_text(f"Customer: Jane Doe\nEmail {EMAIL}, card {CARD}\n")
     env = {k: v for k, v in os.environ.items() if not k.startswith("ANTHROPIC_")}
     env.update(MASKGUARD_HOME=str(home), PYTHONPATH=str(REPO / "src"))
-    hport = free_port()
-    subprocess.run([sys.executable, "-m", "maskguard.helper", "setup", "--no-login-item", "--no-menu", "--port", str(hport)],
-                   env=env, check=True, capture_output=True)
-    key = json.loads((home / "helper.json").read_text())["files_key"]
-    helper = subprocess.Popen([sys.executable, "-m", "maskguard.helper", "serve"], env=env,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # as a user does it, but into a config folder of its own
+    subprocess.run([sys.executable, "-m", "maskguard.helper", "connect"], check=True, capture_output=True,
+                   env={**env, "CLAUDE_CONFIG_DIR": str(cfg), "PATH": f"{Path(claude).parent}:{env['PATH']}"})
     # a value the user hid in chat, with the right-click action
     subprocess.run([sys.executable, "-m", "maskguard.menu", "mask-text"], env={**env, "MASKGUARD_NO_UI": "1"},
                    input=f"mail {PRIVATE}".encode(), check=True, capture_output=True)
 
     subprocess.run([sys.executable, str(REPO / "tools/build_lite_edition.py")], check=True, capture_output=True)
     shutil.copytree(REPO / "lite-edition", plug)
-    mf = plug / ".claude-plugin/plugin.json"
-    m = json.loads(mf.read_text().replace("${user_config.helper_url}", f"http://127.0.0.1:{hport}/files")
-                   .replace("${user_config.helper_key}", key))
-    m.pop("userConfig")
-    mf.write_text(json.dumps(m, indent=2))
 
     aport = free_port()
     api = ThreadingHTTPServer(("127.0.0.1", aport), Model)
@@ -117,13 +109,12 @@ def main() -> int:
         check("with the README's deny rule, opening the original directly is refused",
               '"toolu_0"' in seen and EMAIL not in seen and "4111" not in seen)
 
-        helper.terminate()
-        helper.wait(10)
+        subprocess.run([sys.executable, "-m", "maskguard.helper", "disconnect"], check=True, capture_output=True,
+                       env={**env, "CLAUDE_CONFIG_DIR": str(cfg), "PATH": f"{Path(claude).parent}:{env['PATH']}"})
         out, seen = run("Open the notes.", [load, (T + "read_masked", {"path": str(work / "notes.txt")})])
         (tmp / "run4.log").write_text(out)
-        check("with the helper stopped, the model gets nothing", '"toolu_1"' in seen and EMAIL not in seen and "4111" not in seen)
+        check("with the program disconnected, the model gets nothing", '"toolu_1"' in seen and EMAIL not in seen and "4111" not in seen)
     finally:
-        helper.terminate()
         api.shutdown()
         sys.path.insert(0, str(REPO / "src"))
         from maskguard import inapp

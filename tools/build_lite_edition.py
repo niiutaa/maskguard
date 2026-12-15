@@ -2,8 +2,9 @@
 
 The directory refuses hooks of every type from organizations that aren't Verified (portal, 16 Dec 2026), so
 this edition can't mask automatically, and its description and README must say so. It holds only Markdown,
-JSON and the icon. Claude calls the helper's file tools (src/maskguard/filetools.py), which mask on the
-user's computer and never return a real value.
+JSON and the icon. The portal also refuses an MCP server without a fixed public address, so the plugin lists
+none: the user adds the file tools (src/maskguard/filetools.py) with `maskguard-helper connect`. Those mask
+on the user's computer and never return a real value.
 
 Run from the repository root:  python3 tools/build_lite_edition.py
 """
@@ -17,11 +18,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "lite-edition"
 PLUGIN = "maskguard-lite"
-SERVER = "files"
 DOCS = ["LICENSE", "COMMERCIAL.md", "PRIVACY.md"]
 PAD_URL = re.search(r'^PAD_URL = .*"(https://[^"]+)"', (ROOT / "hooks/guard.py").read_text("utf-8"), re.M).group(1)
-NO_HELPER = ("If the tool isn't available or doesn't answer, say that the maskguard helper isn't running or set up on this "
-             "computer (`maskguard-helper status` in a terminal shows it) and stop. Don't open the file any other way.")
+NO_HELPER = ("The tool belongs to the `maskguard-files` server. If it isn't available, say that the maskguard program isn't "
+             "connected on this computer yet, that this plugin's README explains the one-time setup, and stop. Don't open "
+             "the file any other way.")
 
 COMMANDS = {
     "read": ("Open a file with private data hidden before Claude sees it", "<file>",
@@ -45,7 +46,7 @@ COMMANDS = {
 
 SKILL = """# Private files with maskguard
 
-maskguard's tools open files on the user's computer and hide personal data and secrets before you see them. Placeholders such as `<<EMAIL_50001>>` stand for the real values; the same placeholder is always the same value.
+The tools of the `maskguard-files` server open files on the user's computer and hide personal data and secrets before you see them. Placeholders such as `<<EMAIL_50001>>` stand for the real values; the same placeholder is always the same value.
 
 ## Opening files
 
@@ -83,7 +84,7 @@ def manifest() -> dict:
         "displayName": "maskguard lite",
         "version": base["version"],
         "description": ("Lets Claude open your files with emails, names, card numbers, IDs and passwords replaced by placeholders, "
-                        "and puts the real values back on your computer. Needs the free maskguard helper app. Doesn't mask "
+                        "and puts the real values back on your computer. Needs the free maskguard program, installed separately. Doesn't mask "
                         "automatically: what you type, and files opened in other ways, are not masked."),
         "author": base["author"],
         "license": base["license"],
@@ -91,15 +92,6 @@ def manifest() -> dict:
         "homepage": base["homepage"],
         "repository": base["repository"],
         "privacyPolicyUrl": "https://github.com/niiutaa/maskguard/blob/main/PRIVACY.md",
-        "userConfig": {
-            "helper_url": {"type": "string", "title": "maskguard helper address", "default": "http://127.0.0.1:8791/files",
-                           "description": "Shown by `maskguard-helper setup` under maskguard lite, normally http://127.0.0.1:8791/files",
-                           "required": True},
-            "helper_key": {"type": "string", "title": "maskguard helper key", "sensitive": True, "required": True,
-                           "description": "Shown by `maskguard-helper setup` under maskguard lite. Kept in Claude Code's credential store."},
-        },
-        "mcpServers": {SERVER: {"type": "http", "url": "${user_config.helper_url}",
-                                "headers": {"Authorization": "Bearer ${user_config.helper_key}"}}},
     }
 
 

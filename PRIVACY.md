@@ -10,7 +10,7 @@ maskguard reads the text you send to Claude Code and the output of the tools Cla
 
 - **Full edition** (installed from github.com/niiutaa/maskguard): in maskguard's hooks and a small local process.
 - **Directory edition / connector** (from the Claude plugin directory): in the maskguard helper, which you install on your computer and which listens only on `127.0.0.1`. The plugin sends hook data only to that address.
-- **maskguard lite** (from the Claude plugin directory): in the same helper, only for the files you ask Claude to open, mask or restore through it. It masks nothing automatically: text you type, and files Claude opens in other ways, reach Claude as they are.
+- **maskguard lite** (from the Claude plugin directory): in the maskguard program you install on your computer, which Claude Code starts itself, only for the files you ask Claude to open, mask or restore through it. It masks nothing automatically: text you type, and files Claude opens in other ways, reach Claude as they are.
 - **Mask pad**: in your browser page.
 
 ## What is stored, where, and for how long
@@ -19,7 +19,7 @@ maskguard reads the text you send to Claude Code and the output of the tools Cla
 - **Your settings and always/never terms:** in `~/.maskguard` on your computer.
 - **A log:** in `~/.maskguard`, with counts and types only, never values.
 - **Masked copies** of documents Claude opens in a Code session: in `~/.maskguard/masked`, deleted when the session ends. Files you mask or restore with the right-click actions are saved next to the original and stay until you delete them; a restored file holds real values.
-- **The helper keys:** in `~/.maskguard/helper.json` and in Claude Code's credential store.
+- **The helper key** (connector only): in `~/.maskguard/helper.json` and in Claude Code's credential store.
 
 ## What is sent elsewhere
 

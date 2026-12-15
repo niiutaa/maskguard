@@ -2,7 +2,7 @@
   "name": "maskguard-lite",
   "displayName": "maskguard lite",
   "version": "0.1.0",
-  "description": "Lets Claude open your files with emails, names, card numbers, IDs and passwords replaced by placeholders, and puts the real values back on your computer. Needs the free maskguard helper app. Doesn't mask automatically: what you type, and files opened in other ways, are not masked.",
+  "description": "Lets Claude open your files with emails, names, card numbers, IDs and passwords replaced by placeholders, and puts the real values back on your computer. Needs the free maskguard program, installed separately. Doesn't mask automatically: what you type, and files opened in other ways, are not masked.",
   "author": {
     "name": "Nikita",
     "url": "https://github.com/niiutaa"
@@ -16,30 +16,5 @@
   ],
   "homepage": "https://github.com/niiutaa/maskguard",
   "repository": "https://github.com/niiutaa/maskguard",
-  "privacyPolicyUrl": "https://github.com/niiutaa/maskguard/blob/main/PRIVACY.md",
-  "userConfig": {
-    "helper_url": {
-      "type": "string",
-      "title": "maskguard helper address",
-      "default": "http://127.0.0.1:8791/files",
-      "description": "Shown by `maskguard-helper setup` under maskguard lite, normally http://127.0.0.1:8791/files",
-      "required": true
-    },
-    "helper_key": {
-      "type": "string",
-      "title": "maskguard helper key",
-      "sensitive": true,
-      "required": true,
-      "description": "Shown by `maskguard-helper setup` under maskguard lite. Kept in Claude Code's credential store."
-    }
-  },
-  "mcpServers": {
-    "files": {
-      "type": "http",
-      "url": "${user_config.helper_url}",
-      "headers": {
-        "Authorization": "Bearer ${user_config.helper_key}"
-      }
-    }
-  }
+  "privacyPolicyUrl": "https://github.com/niiutaa/maskguard/blob/main/PRIVACY.md"
 }

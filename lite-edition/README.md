@@ -2,12 +2,12 @@
 
 **maskguard lite does not mask anything automatically.** It gives Claude a safe way to open your files: private data is replaced on your own computer, and Claude gets the masked text. What you type into Claude, and files Claude opens in any other way, are not masked. For automatic masking, install the full maskguard from github.com/niiutaa/maskguard.
 
-**The file tools need the free maskguard helper app on your computer.** The plugin itself contains no code. Without the helper only the mask pad link works.
+**The file commands need the free maskguard program, which you install separately on your computer.** This plugin contains only instructions for Claude, no code. Without the program only the mask pad link works.
 
 ## What it does
 
-- **Claude reads your files masked.** The helper finds emails, phone and card numbers, IDs, addresses, names next to a label, salaries, passwords, API keys and more, and gives Claude placeholders such as `<<EMAIL_50001>>` instead. Works with text, code, CSV, PDF, Word, Excel, PowerPoint, RTF and ODT files.
-- **Real values go back in on your computer.** Claude writes a file with the placeholders; the helper saves a copy with your real values and tells Claude only where it is.
+- **Claude reads your files masked.** The program finds emails, phone and card numbers, IDs, addresses, names next to a label, salaries, passwords, API keys and more, and gives Claude placeholders such as `<<EMAIL_50001>>` instead. Works with text, code, CSV, PDF, Word, Excel, PowerPoint, RTF and ODT files.
+- **Real values go back in on your computer.** Claude writes a file with the placeholders; the program saves a copy with your real values and tells Claude only where it is.
 - **For text you type**, the mask pad hides private details before you paste them into Claude.
 
 ## Requirements
@@ -17,9 +17,12 @@
 
 ## Install
 
-1. **Get the helper.** Download maskguard from its GitHub page, github.com/niiutaa/maskguard (green **Code** button, then **Download ZIP**), and unzip it.
-2. **Set it up.** In Terminal, run `scripts/maskguard-helper setup` from that folder. It creates two private keys, starts the helper now and whenever you log in, and shows what to enter.
-3. **Install this plugin** and enter the address and key shown for **maskguard lite** (the address ends in `/files`).
+1. **Install this plugin** from the plugin directory in the Claude app or Claude Code.
+2. **Get the maskguard program.** Download it from its GitHub page, github.com/niiutaa/maskguard (green **Code** button, then **Download ZIP**), and unzip it.
+3. **Connect it.** In Terminal, go to that folder and run `scripts/maskguard-helper connect`. It copies the program to `~/.maskguard` and adds its file tools to Claude Code under the name `maskguard-files` (with `claude mcp add`). Keep the download if you want to add your own words to hide or remove the program later.
+4. **Start a new session** in the Code tab or Claude Code. Claude may ask for your permission the first time it uses the tools.
+
+Claude Code starts the program when it needs it. There's no server, account or key.
 
 Don't use this plugin together with the full maskguard, which already does all of this by itself.
 
@@ -52,13 +55,13 @@ Claude can then open files in `~/Private` only through maskguard. A shell comman
 
 ## Data handling and privacy
 
-- **The plugin talks only to the helper on your own computer** (`127.0.0.1`). The helper makes no network connections, and we receive nothing. See PRIVACY.md.
+- **Everything is masked on your own computer.** Neither the plugin nor the program makes any network connection, and we receive nothing. See PRIVACY.md.
 - **Claude receives** the masked text, the path you gave it, and any text you type yourself.
-- **The helper refuses** hidden files and folders (such as `.env` and `.ssh`) and `~/Library`.
-- **Values are kept** in the helper and, on macOS, encrypted in your login Keychain. They're deleted 30 days after last use.
-- **The key for this plugin** opens only the file tools. They never return a real value and can't reach values hidden in chat or by the full maskguard.
+- **The program refuses** hidden files and folders (such as `.env` and `.ssh`) and `~/Library`.
+- **Values are kept** in the program's memory and, on macOS, encrypted in your login Keychain. They're deleted 30 days after last use.
+- **The file tools** never return a real value to Claude and can't reach values hidden in chat or by the full maskguard.
 - **Copies:** masked and restored copies are saved next to the original and stay until you delete them. A restored copy holds real values: don't give it to Claude.
-- **Removing it:** run `scripts/maskguard-helper uninstall --forget-key` and delete `~/.maskguard`.
+- **Removing it:** run `claude mcp remove --scope user maskguard-files`, or `scripts/maskguard-helper disconnect` from the download, then delete `~/.maskguard`.
 - Not aimed at under-18s.
 
 ## Limitations

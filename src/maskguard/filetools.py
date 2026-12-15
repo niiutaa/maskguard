@@ -1,4 +1,4 @@
-"""File tools for Claude, served by the maskguard helper at /files (used by lite-edition/).
+"""File tools for Claude, added to Claude Code by `maskguard-helper connect` (used by lite-edition/).
 
 Unlike the hook tools at /mcp, Claude itself calls these, so none of them may ever return a real value:
 
@@ -6,7 +6,7 @@ Unlike the hook tools at /mcp, Claude itself calls these, so none of them may ev
   mask_file      a masked copy next to the original; returns its path
   restore_file   a copy with the real values put back; returns only its path and counts
 
-They have their own key and their own set of values (filemask.FILES_SESSION). Claude can write a file full
+They have their own set of values (filemask.FILES_SESSION). Claude can write a file full
 of placeholders and have it restored, so this set must hold nothing but values from files it was given:
 never what the user hid in chat or in a Code session.
 

@@ -1,36 +1,32 @@
-"""maskguard lite: the helper's file tools (/files) and the plugin built from tools/build_lite_edition.py."""
+"""maskguard lite: the helper's file tools and the plugin built from tools/build_lite_edition.py."""
 import json
+import os
 import re
 import subprocess
 import sys
-import urllib.error
-import urllib.request
 import zipfile
 from pathlib import Path
 
 import pytest
 
-from .test_helper import SRC, call as hook_call, helper, post  # noqa: F401  (helper is a fixture)
+from maskguard.helper import FILES_NAME
+
+from .test_helper import SRC, call as hook_call, helper  # noqa: F401  (helper is a fixture)
 
 REPO = Path(__file__).resolve().parent.parent
 LITE = REPO / "lite-edition"
 EMAIL, CARD = "jane.doe@example.com", "4111 1111 1111 1111"
 
 
-def ask(h, body, key=None, path="/files"):
-    key = key or json.loads((h["home"] / "helper.json").read_text())["files_key"]
-    req = urllib.request.Request(f"http://127.0.0.1:{h['port']}{path}", data=json.dumps(body).encode(), method="POST",
-                                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
-    try:
-        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=60) as r:
-            return r.status, json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        return e.code, None
+def rpc(h, *msgs):
+    env = {**os.environ, "MASKGUARD_HOME": str(h["home"]), "PYTHONPATH": str(SRC)}
+    r = subprocess.run([sys.executable, "-m", "maskguard.helper", "files"], env=env, capture_output=True, timeout=90,
+                       input=b"".join(json.dumps(m).encode() + b"\n" for m in msgs))
+    return [json.loads(x) for x in r.stdout.splitlines()]
 
 
 def tool(h, name, **args):
-    status, r = ask(h, {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}})
-    assert status == 200
+    [r] = rpc(h, {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}})
     return r["result"]["content"][0]["text"], bool(r["result"].get("isError"))
 
 
@@ -59,7 +55,6 @@ def test_round_trip_never_shows_a_value(helper, notes):
 
 
 def test_values_hidden_in_chat_or_code_cannot_be_fetched(helper, tmp_path):
-    sys.path.insert(0, str(SRC))
     hook_call(helper, "check_prompt", session_id="chat", prompt="mail secret.person@example.org")
     hook_call(helper, "check_prompt", session_id="s1", prompt="mail other.person@example.org")
     f = tmp_path / "x.txt"
@@ -69,17 +64,15 @@ def test_values_hidden_in_chat_or_code_cannot_be_fetched(helper, tmp_path):
     assert out == f.read_text() and "3 unknown" in text
 
 
-def test_each_key_opens_only_its_own_door(helper):
-    ping = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
-    files_key = json.loads((helper["home"] / "helper.json").read_text())["files_key"]
-    assert ask(helper, ping)[0] == 200
-    assert ask(helper, ping, path="/mcp")[0] == 401
-    assert ask(helper, ping, key=helper["key"])[0] == 401
-    assert post(helper, ping, key=files_key)[0] == 401
-    assert ask(helper, ping, key=helper["key"], path="/other")[0] == 404
-    _, r = ask(helper, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                        "params": {"name": "reveal_reply", "arguments": {"delta": "<<EMAIL_1>>"}}})
-    assert r["error"]["message"] == "unknown tool"
+def test_only_the_safe_tools_are_offered(helper):
+    hello, tools, bad = rpc(helper, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+                            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+                            {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                             "params": {"name": "reveal_reply", "arguments": {"delta": "<<EMAIL_1>>"}}})
+    assert "read_masked" in hello["result"]["instructions"]
+    assert [t["name"] for t in tools["result"]["tools"]] == ["read_masked", "mask_file", "restore_file"]
+    assert bad["error"]["message"] == "unknown tool"
 
 
 def test_hidden_files_and_links_to_them_are_refused(helper, tmp_path):
@@ -122,5 +115,7 @@ def test_plugin_holds_no_hooks_or_code_and_says_what_it_does_not_do():
     assert {p.suffix for p in files} <= {".md", ".json", ".png", ""} and not (LITE / "hooks").exists()
     m = json.loads((LITE / ".claude-plugin/plugin.json").read_text())
     assert "hooks" not in m and "Doesn't mask automatically" in m["description"]
-    assert m["userConfig"]["helper_key"]["sensitive"] and m["userConfig"]["helper_url"]["default"].endswith("/files")
+    # the portal refuses these from organizations that aren't Verified, unless an address is fixed and public
+    assert not {"mcpServers", "userConfig", "lspServers"} & set(m) and not (LITE / ".mcp.json").exists()
+    assert FILES_NAME in (LITE / "skills/private-files/SKILL.md").read_text()
     assert "does not mask anything automatically" in (LITE / "README.md").read_text()
