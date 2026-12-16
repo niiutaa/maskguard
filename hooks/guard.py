@@ -236,6 +236,14 @@ FILES_NOTE = ("Files attached with @ go to Claude without any masking, so maskgu
               "Claude will open them itself and see the masked text.")
 
 
+# The Claude app puts pasted text between these lines before the hook gets it. They aren't the user's text.
+PASTE_TAG = re.compile(r'\n*^[ \t]*</?pasted_content id="[0-9a-fA-F]{1,16}">[ \t]*$\n?', re.M)
+
+
+def without_paste_tags(text: str) -> str:
+    return PASTE_TAG.sub("\n", text).strip("\n") if PASTE_TAG.search(text) else text
+
+
 def blocked_prompt_message(masked: str, items: list[dict], copied: bool, files: list[str] = ()) -> str:
     n = _count(items)
     shown = marked(masked) if copied else masked  # if they must copy it from here, keep it clean
@@ -456,7 +464,7 @@ def inapp_command(cmd: str, rest: str, args: list[str], sid: str) -> str:
 
 
 def run_local_command(prompt: str, sid: str) -> str:
-    head, _, rest = prompt.partition(" ")
+    head, rest = (without_paste_tags(prompt).split(None, 1) + [""])[:2]
     cmd = head.split(":", 1)[1].strip().lower()
     if cmd not in COMMANDS:
         return f"unknown maskguard command {cmd!r}. Try /maskguard:help"
@@ -557,8 +565,9 @@ def main() -> None:
                   "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "suppressOriginalPrompt": True}})
         if not r["items"] and not files:
             sys.exit(0)
-        copied = copy_to_clipboard(r["masked"])
-        emit({"decision": "block", "reason": blocked_prompt_message(r["masked"], r["items"], copied, files),
+        masked = without_paste_tags(r["masked"])  # after masking, so everything that arrived was checked
+        copied = copy_to_clipboard(masked)
+        emit({"decision": "block", "reason": blocked_prompt_message(masked, r["items"], copied, files),
               "systemMessage": blocked_prompt_notice(r["items"], copied),
               "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "suppressOriginalPrompt": True}})
 

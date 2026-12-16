@@ -286,3 +286,22 @@ def test_reveal_bold_style(home):
     (home / "config.toml").write_text('copy_masked_prompt = false\nreveal_style = "bold"\n[vault]\nkeychain = false\n')
     prompt(home, "mail jane.doe@example.com")
     assert display(home, "to <<EMAIL_1>>\n")["hookSpecificOutput"]["displayContent"] == "to **jane.doe@example.com**\n"
+
+
+def test_the_apps_paste_tags_stay_out_of_the_masked_prompt(home):
+    pasted = '\n\n<pasted_content id="7ef2">\nTo: pat@example.com\n\nHi there\n</pasted_content id="7ef2">\n'
+    _, out, _ = prompt(home, "Shorten this:" + pasted + "\nThanks")
+    assert "pasted_content" not in out["reason"] and "pat@example.com  →" in out["reason"]
+    want = "Shorten this:\nTo: @\n\nHi there\n\nThanks".replace("@", "<" + "<EMAIL_1>" + ">")
+    assert "    " + want.replace("\n", "\n    ") + "\n" in out["reason"]
+    # only the app's own lines go: text about the tag stays
+    _, out, _ = prompt(home, 'Why is there <pasted_content id="7ef2"> near pat@example.com?')
+    assert 'there <pasted_content id="7ef2"> near' in out["reason"]
+
+
+def test_pasted_command_arguments_work(home):
+    paste = '\n\n<pasted_content id="7ef2">\nFalconware\n</pasted_content id="7ef2">\n'
+    prompt(home, "/maskguard:add-term" + paste)
+    assert "pasted_content" not in (home / "dictionary.toml").read_text()
+    _, out, _ = prompt(home, "Tell me about Falconware")
+    assert out["decision"] == "block" and "Falconware  →" in out["reason"]
