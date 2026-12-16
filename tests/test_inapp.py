@@ -401,3 +401,15 @@ def test_pad_command_opens_the_pad(home, tmp_path, works):
     assert len(opened) == 1 and opened[0].startswith("https://claude.ai/artifact/")  # the plain address, nothing the user typed
     assert out["decision"] == "block" and opened[0] in out["reason"]
     assert ("is open in your browser" in out["reason"]) == works
+
+
+def test_the_apps_session_names_are_not_secrets(home):
+    """They once were, after "session_id:", and then the app's own note blocked every message of the user."""
+    name = "local_" + "1b2c3d4e-0674-4dc8-b7df-42070402028e"
+    text = f"Started session (session_id: {name}, name: y). Token: abc123def456"
+    _, out, _ = run(home, {"hook_event_name": "PostToolUse", "session_id": "s1", "tool_name": "X", "tool_response": text})
+    seen = out["hookSpecificOutput"]["updatedToolOutput"]
+    assert name in seen and "abc123def456" not in seen
+    note = f"<system-reminder>\nLinked sessions now: y = {name} (working).\n</system-reminder>\n"
+    assert prompt(home, note + "\nwhat else is possible?")[1] is None
+    assert prompt(home, f"session token={name[6:]}")[1]["decision"] == "block"  # other session numbers stay hidden

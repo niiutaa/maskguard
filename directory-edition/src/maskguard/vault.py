@@ -22,10 +22,13 @@ from . import placeholder as ph
 CHAT_FIRST = 1001  # Claude chat numbers from here, so <<EMAIL_1001>> can't be mistaken for a Code session's <<EMAIL_1>>
 FILES_FIRST = 50001  # and files Claude opens through the lite plugin from here
 
+APP_SESSION = re.compile(r"local_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
 
 def is_trivial(value: str) -> bool:
-    """Bare punctuation, such as a comma: never private, and hiding it would garble everything."""
-    return len(value) < 6 and not any(c.isalnum() for c in value)
+    """Never private: bare punctuation, such as a comma, which would garble everything; and the Claude app's own name for a
+    session ("local_" and a UUID), which opens nothing, and which the app adds to the user's messages by itself."""
+    return (len(value) < 6 and not any(c.isalnum() for c in value)) or bool(APP_SESSION.fullmatch(value))
 
 
 class Vault:
