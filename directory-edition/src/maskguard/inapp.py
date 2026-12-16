@@ -304,59 +304,107 @@ class Handler(socketserver.StreamRequestHandler):
         self.wfile.write((json.dumps(resp, ensure_ascii=False) + "\n").encode("utf-8", "surrogatepass"))
 
 
-FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
-INLINE_CODE_RE = re.compile(r"(`+)(.+?)\1", re.S)
-NO_MARK_BEFORE = set(":/=(<[@\\")  # mailto:<<EMAIL_1>>, key=<<SECRET_1>>, (<<URL…>>) stay plain
+# A code fence, also inside a list or a quote: group 1 is what stands before it.
+FENCE_RE = re.compile(r"^((?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*)(`{3,}(?!.*`)|~{3,})")
+INLINE_CODE_RE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.S)
+NO_MARK_BEFORE = set(":/=(<[@\\")  # bold only: "**" next to these may show as stars
+IN_LINK_RE = re.compile(r"\]\(<?[^\s)]*$|(?:https?://|mailto:|tel:)\S*$|<[A-Za-z/][^<>]*$")  # markup here would break the link
+MARKDOWN_RE = re.compile(r"[\\`*~\[\]<>&|]|(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])")
 
 
-def _reveal_plain(vault: Vault, text: str) -> str:
-    return vault.unmask(text)
+def _underline(value: str) -> str:
+    """The value underlined and shown literally, whatever characters it contains."""
+    out = []
+    for line in value.split("\n"):
+        core = line.strip()
+        i = line.find(core)
+        marked = f"<u>{MARKDOWN_RE.sub(lambda m: chr(92) + m.group(0), core)}</u>" if core else ""
+        out.append(line[:i] + marked + line[i + len(core):] if core else line)
+    return "\n".join(out)
 
 
-def _reveal_marked(vault: Vault, text: str, style: str = "bold") -> str:
+def _reveal_marked(vault: Vault, text: str, style: str) -> str:
     def repl(m: re.Match) -> str:
         v = vault.lookup(ph.canonical(m))
         if v is None:
             return m.group(0)
+        if style == "underline":
+            return v if IN_LINK_RE.search(ph.TOLERANT_RE.sub("x", text[:m.start()])) else _underline(v)
         before = text[m.start() - 1] if m.start() else " "
         safe = ("\n" not in v and v.strip() == v and not any(c in v for c in "*_`[]")
                 and before not in NO_MARK_BEFORE and not before.isalnum())
-        if not safe:
-            return v
-        if style == "underline":
-            return v if any(c in v for c in "<>&") else f"<u>{v}</u>"
-        return f"**{v}**"
+        return f"**{v}**" if safe else v
 
     return ph.TOLERANT_RE.sub(repl, text)
 
 
-def reveal(vault: Vault, text: str, fence: str | None, style: str) -> tuple[str, str | None]:
-    """Turn placeholders back into values for display.  With style "bold", values in
-    ordinary text are set in bold; inside code blocks and inline code they stay plain.
-    `fence` is the open code fence carried over from the previous batch of lines."""
+def _reveal_inline_code(vault: Vault, code: re.Match, style: str) -> str:
+    """Markup inside code shows as text, so the code is split and the value's own piece underlined."""
+    ticks, body = code.groups()
+    if style != "underline":
+        return vault.unmask(code.group(0))
+    out, last = [], 0
+    for m in ph.TOLERANT_RE.finditer(body):
+        v = vault.lookup(ph.canonical(m))
+        if v is None:
+            continue
+        if "`" in v or "\n" in v:
+            return vault.unmask(code.group(0))
+        if body[last:m.start()].strip():
+            out.append(f"{ticks}{body[last:m.start()]}{ticks}")
+        out.append(f"<u>{ticks}{v}{ticks}</u>")
+        last = m.end()
+    if not out:
+        return code.group(0)
+    if body[last:].strip():
+        out.append(f"{ticks}{body[last:]}{ticks}")
+    return "".join(out)
+
+
+def _values_in(vault: Vault, line: str) -> list[str]:
+    return [v for m in ph.TOLERANT_RE.finditer(line) if (v := vault.lookup(ph.canonical(m))) is not None]
+
+
+def _code_block_note(values: list[str], before: str) -> str:
+    """Nothing can be underlined inside a code block, so the hidden values are listed under it."""
+    shown = []
+    for v in dict.fromkeys(values):
+        first = v.strip().split("\n")[0]
+        shown.append(_underline(first[:60]) + ("…" if first[:60] != v.strip() else ""))
+    lead = re.sub(r"[^ \t>]", " ", before)
+    return f"{lead.rstrip()}\n{lead}🔒 Hidden from Claude in this code: {', '.join(shown)}\n{lead.rstrip()}\n"
+
+
+def reveal(vault: Vault, text: str, state: tuple | None, style: str) -> tuple[str, tuple | None]:
+    """Turn placeholders back into values for display, underlined (or bold) so the user can
+    tell which ones Claude never saw.  `state` is the code block still open after the
+    previous batch of lines: (fence, what stands before it, values seen in it)."""
     out = []
     for line in text.splitlines(keepends=True):
         m = FENCE_RE.match(line)
-        if fence:
-            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not line.strip(" \t\r\n`~"):
-                fence = None
-            out.append(_reveal_plain(vault, line))
+        if state:
+            fence, before, values = state
+            out.append(vault.unmask(line))
+            values += _values_in(vault, line)
+            if m and m.group(2)[0] == fence[0] and len(m.group(2)) >= len(fence) and not line.strip(" \t\r\n`~>"):
+                if values and style == "underline":
+                    out.append(("" if line.endswith("\n") else "\n") + _code_block_note(values, before))
+                state = None
             continue
         if m:
-            fence = m.group(1)
-            out.append(_reveal_plain(vault, line))
+            state = (m.group(2), m.group(1), _values_in(vault, line))
+            out.append(vault.unmask(line))
             continue
         if style not in ("bold", "underline"):
-            out.append(_reveal_plain(vault, line))
+            out.append(vault.unmask(line))
             continue
-        parts, last = [], 0
+        last = 0
         for c in INLINE_CODE_RE.finditer(line):
-            parts.append(_reveal_marked(vault, line[last:c.start()], style))
-            parts.append(_reveal_plain(vault, c.group(0)))
+            out.append(_reveal_marked(vault, line[last:c.start()], style))
+            out.append(_reveal_inline_code(vault, c, style))
             last = c.end()
-        parts.append(_reveal_marked(vault, line[last:], style))
-        out.append("".join(parts))
-    return "".join(out), fence
+        out.append(_reveal_marked(vault, line[last:], style))
+    return "".join(out), state
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):

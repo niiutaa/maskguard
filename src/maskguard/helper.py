@@ -51,7 +51,7 @@ DEFAULT_PORT = 8791
 LABEL = "dev.maskguard.helper"
 PLIST = Path("~/Library/LaunchAgents").expanduser() / f"{LABEL}.plist"
 MAX_BODY = 64 << 20
-VERSION = "0.1.5"
+VERSION = "0.1.6"
 FILES_NAME = "maskguard-files"  # the name of the file tools in Claude Code; lite-edition/ uses it
 SERVER_NAME = "helper"  # the key under mcpServers in the connector's plugin.json
 

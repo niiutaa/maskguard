@@ -1,7 +1,7 @@
 {
   "name": "maskguard-lite",
   "displayName": "maskguard lite",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Lets Claude open your files with the emails, phone and card numbers, IDs, passwords and labeled names it detects replaced by placeholders, and puts the real values back on your computer. Can miss values, especially names inside sentences. Needs the free maskguard program, installed separately. Doesn't mask automatically: what you type, and files opened in other ways, are not masked.",
   "author": {
     "name": "Nikita",

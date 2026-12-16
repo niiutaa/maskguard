@@ -253,18 +253,36 @@ def test_memory_only_mode_forgets_on_restart(home):
     assert not (home / "sessions.json").exists()
 
 
-def test_reveal_bold_in_text_plain_in_code_across_batches(home):
-    prompt(home, "I am Maksim, mail jane.doe@example.com")
-    md = lambda delta, final=False: run(home, {"hook_event_name": "MessageDisplay", "session_id": "s1",
-                                               "message_id": "m1", "final": final, "delta": delta})[1]
-    out = md("Hi <<PERSON_1>>, see [mail](mailto:<<EMAIL_1>>) and `to=<<EMAIL_1>>`.\n```python\nTO = '<<EMAIL_1>>'\n")
-    assert out["hookSpecificOutput"]["displayContent"] == (
-        "Hi <u>Maksim</u>, see [mail](mailto:jane.doe@example.com) and `to=jane.doe@example.com`.\n"
-        "```python\nTO = 'jane.doe@example.com'\n")
-    out = md("NAME = '<<PERSON_1>>'\n```\n")  # still inside the fence opened in the previous batch
-    assert out["hookSpecificOutput"]["displayContent"] == "NAME = 'Maksim'\n```\n"
-    out = md("Thanks, <<PERSON_1>>!\n", final=True)
-    assert out["hookSpecificOutput"]["displayContent"] == "Thanks, <u>Maksim</u>!\n"
+def test_reveal_underlines_every_value_across_batches(home):
+    mail = "maks" + "@corp.example"
+    prompt(home, f"I am Maksim, mail {mail}")
+    md = lambda delta, final=False: run(home, {"hook_event_name": "MessageDisplay", "session_id": "s1", "message_id": "m1",
+                                               "final": final, "delta": delta})[1]["hookSpecificOutput"]["displayContent"]
+    N, E = "<" + "<PERSON_1>" + ">", "<" + "<EMAIL_1>" + ">"
+    u = f"<u>{mail}</u>"
+    assert md(f"Hi {N}, see [mail](mailto:{E}), the address ({E}), E:{E} and `to={E}`.\n```python\nTO = '{E}'\n") == (
+        f"Hi <u>Maksim</u>, see [mail](mailto:{mail}), the address ({u}), E:{u} and `to=`<u>`{mail}`</u>.\n"
+        f"```python\nTO = '{mail}'\n")
+    # still inside the fence opened in the previous batch: plain, then listed under the block
+    assert md(f"NAME = '{N}'\n```\n") == (
+        f"NAME = 'Maksim'\n```\n\n🔒 Hidden from Claude in this code: {u}, <u>Maksim</u>\n\n")
+    assert md(f"Thanks, {N}!\n", final=True) == "Thanks, <u>Maksim</u>!\n"
+
+
+def test_reveal_underlines_unusual_values_and_places():
+    from maskguard.inapp import reveal
+    from maskguard.vault import Vault
+    v = Vault()
+    ph = v.placeholder_for if hasattr(v, "placeholder_for") else v.mask
+    show = lambda text: reveal(v, text, None, "underline")[0]
+    odd, key = ph("p*ss<w>&_rd", "SECRET"), ph("line one\nline two", "PRIVATE_KEY")
+    assert show(f"pw={odd}") == "pw=<u>p\\*ss\\<w\\>\\&\\_rd</u>"  # shown literally, not as markup
+    assert show(f"key: {key}") == "key: <u>line one</u>\n<u>line two</u>"
+    assert show(f"https://x.example/?t={odd}") == "https://x.example/?t=p*ss<w>&_rd"  # a link keeps working
+    block = f"1. Run:\n    ```bash\n    a {odd}\n    ```\n    Done\n"  # a code block inside a list
+    out = show(block)
+    assert "    a p*ss<w>&_rd\n" in out and "\n    🔒 Hidden from Claude in this code: <u>" in out and out.endswith("    Done\n")
+    assert show("```\nno hidden values\n```\n") == "```\nno hidden values\n```\n"
 
 
 def test_reveal_plain_style(home):
