@@ -74,7 +74,7 @@ Masked copies of PDF, Word, Excel, PowerPoint, RTF and ODT files are plain text,
 ## Limitations
 
 - **Pictures aren't inspected.** This includes screenshots you paste and image files Claude opens. Pictures and documents dropped or pasted into a Code session may not pass through the hooks at all: use a masked copy, or name the file in your prompt instead.
-maskguard reduces exposure; it is not a guarantee. Names in free text are only caught after a title, greeting or label ("Dear Jane", "Customer: Jane Doe"), next to an email or phone number, in self-introductions, as Russian full names, or once added with `/maskguard:add-term`. Claude can't use the content of a hidden value, so some answers may be less specific.
+maskguard reduces exposure; it is not a guarantee. Names in free text are only caught after a title, greeting or label ("Dear Jane", "Customer: Jane Doe"), next to an email or phone number, in a table column headed "Contact", "Employee" or similar, in self-introductions, as Russian full names, or once added with `/maskguard:add-term`. Claude can't use the content of a hidden value, so some answers may be less specific.
 
 ## Support
 

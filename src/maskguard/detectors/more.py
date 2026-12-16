@@ -12,6 +12,8 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 
+from . import tables
+
 L = "A-Za-zА-Яа-яЁёÀ-ɏ"
 B = rf"(?<![{L}0-9_])"  # start / end of a word
 E = rf"(?![{L}0-9_])"
@@ -86,6 +88,8 @@ RULES: list = [
     ("documents", "DRIVER_LICENSE", rf"{B}(?:водительск[а-яё]+{S}(?:удостоверени[а-яё]+|прав[а-яё]*)|в/у){_}[:№-]*{_}(\d{{2}}[ ]?[\dА-Я]{{2}}[ ]?\d{{6}})(?!\d)", "i", ""),
     ("documents", "DOC_NUMBER", rf"{B}(?:contract|agreement|invoice|policy|claim|customer|client|member(?:ship)?|booking|reservation|order|loyalty|student|employee|patient|insurance(?:{S}policy)?){NO}{_}[:=#№-]*{_}{DOC_VALUE}", "i", "doc"),
     ("documents", "DOC_NUMBER", rf"{B}(?:договор[а-яё]*|контракт[а-яё]*|соглашени[а-яё]+|полис[а-яё]*(?:{S}(?:омс|дмс|осаго|каско))?|заказ[а-яё]*|накладн[а-яё]+|сч[её]т-фактур[а-яё]+|дел[оау]|заявк[а-яё]+|акт[а-яё]*)(?:{S}(?:номер|N)|{_}№){_}[:]?{_}{DOC_VALUE}", "i", "doc"),
+    ("documents", "EMPLOYEE_ID", rf"{B}((?:[A-Z0-9]{{1,6}}[-_]){{0,2}}(?:EMP|EMPL|EMPLOYEE|STAFF)[-_]?\d{{3,10}}){E}", "", ""),
+    ("documents", "EMPLOYEE_ID", rf"{B}(?:табельн[а-яё]+{S}номер[а-яё]*|таб\.{_}(?:№|номер)){_}[:=№#-]*{_}{DOC_VALUE}", "i", "doc"),
     ("documents", "MEDICAL_ID", rf"{B}(?:mrn|medical{S}record{NO}|health{S}(?:insurance|plan){NO}|medicare{NO}|nhs{NO}|полис[а-яё]*(?:{S}(?:омс|дмс))|енп|медицинск[а-яё]+{S}карт[а-яё]+){_}[:=#№-]*{_}([A-Z0-9][A-Z0-9 -]{{4,20}}[A-Z0-9]){E}", "i", "d5"),
     ("documents", "TAX_ID", rf"{B}(?:ein|vat(?:{NO})?|itin|fein){_}[:=#№-]*{_}([A-Z]{{0,3}}[ ]?\d[\d .-]{{5,14}}\d){E}", "i", "d7"),
     ("vehicles", "VIN", rf"{B}(?:vin(?:[ -]?(?:code|код|number))?|вин(?:-?код)?){IS}([A-HJ-NPR-Z0-9]{{17}}){E}", "i", ""),
@@ -205,4 +209,18 @@ def _detector(name: str):
     return run
 
 
+def _with_tables(name: str, people: bool):
+    rules = _detector(name)
+
+    def run(text: str) -> Iterator[tuple[int, int, str]]:
+        yield from rules(text)
+        for s, e, type_ in tables.find(text):
+            if (type_ == "PERSON") == people and not text.startswith("<<", s):
+                yield s, e, type_
+
+    return run
+
+
 MORE_DETECTORS = {name: _detector(name) for name in DETECTOR_NAMES}
+MORE_DETECTORS["people"] = _with_tables("people", True)
+MORE_DETECTORS["documents"] = _with_tables("documents", False)

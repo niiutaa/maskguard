@@ -8,7 +8,7 @@ from collections import OrderedDict
 
 from .. import placeholder as ph
 from ..config import DETECTORS, Config
-from ..vault import Vault
+from ..vault import Vault, is_trivial
 from . import more, patterns
 from .base import Span, resolve
 
@@ -64,6 +64,7 @@ class Engine:
             if r is not None:
                 out += [Span(m.start(), m.end(), self._lower_terms.get(m.group().lower(), "CUSTOM"), "dictionary")
                         for m in r.finditer(text)]
+        out = [s for s in out if s.source in ("literal", "dictionary") or not is_trivial(text[s.start:s.end])]
         self._cache[key] = out
         if len(self._cache) > 4096:
             self._cache.popitem(last=False)

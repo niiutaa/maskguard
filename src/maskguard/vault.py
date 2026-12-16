@@ -23,6 +23,11 @@ CHAT_FIRST = 1001  # Claude chat numbers from here, so <<EMAIL_1001>> can't be m
 FILES_FIRST = 50001  # and files Claude opens through the lite plugin from here
 
 
+def is_trivial(value: str) -> bool:
+    """Bare punctuation, such as a comma: never private, and hiding it would garble everything."""
+    return len(value) < 6 and not any(c.isalnum() for c in value)
+
+
 class Vault:
     def __init__(self, first: int = 1) -> None:
         self._first = first
@@ -78,7 +83,7 @@ class Vault:
         with self._lock:
             if self._known_ver == self.version:
                 return self._known_re
-            vals = sorted((v for v in self._by_value if v), key=len, reverse=True)
+            vals = sorted((v for v in self._by_value if not is_trivial(v)), key=len, reverse=True)
             if not vals:
                 self._known_re = None
             else:

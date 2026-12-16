@@ -23,7 +23,7 @@ OUT = ROOT / "directory-edition"
 
 # the in-app runtime: what hooks/guard.py and `python -m maskguard.inapp` import
 RUNTIME = ["__init__.py", "_toml.py", "config.py", "vault.py", "placeholder.py", "inapp.py", "filemask.py",
-           "keychain_store.py", "detectors/__init__.py", "detectors/base.py", "detectors/patterns.py", "detectors/more.py",
+           "keychain_store.py", "detectors/__init__.py", "detectors/base.py", "detectors/patterns.py", "detectors/more.py", "detectors/tables.py",
            "detectors/ner.py"]
 COMMANDS = ["status", "preview", "vault", "add-term", "allow", "forget", "mask-file", "restore-file", "pad", "help"]
 DOCS = ["LICENSE", "COMMERCIAL.md"]

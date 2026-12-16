@@ -21,6 +21,7 @@ SENDGRID = "SG." + "abcdefghijklmnopqrstuv." + "abcdefghijklmnopqrstuvwxyz012345
 TELEGRAM = "123456789:" + "AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw1"
 SLACK = "T00000000/B00000000/" + "abcdefghijklmnopqrstuvwx"
 
+REPORT = ("Fictional contact\nRole\nMock record ID\nNote\nMira Solen\nRegional Lead\nNW-XX-0472\nOwns the review.\nTavin Orrel\nFinance partner\nNW-XX-0618\nPrepared it.\n")
 HIDE = [  # (text, value, type)
     ("Jane Doe, jane@example.com", "Jane Doe", "PERSON"),
     ("- Robert O'Neil (+1 415 555 0134)", "Robert O'Neil", "PERSON"),
@@ -77,6 +78,20 @@ HIDE = [  # (text, value, type)
     (f"https://hooks.slack.com/services/{SLACK}", SLACK, "SECRET_URL"),
     ("https://x.test/file?sig=aB3dE5fG7hI9jK1l", "aB3dE5fG7hI9jK1l", "SECRET"),
     ("ssh db-01.corp.internal", "db-01.corp.internal", "HOSTNAME"),
+    ("badge NW-EMP-0472 today", "NW-EMP-0472", "EMPLOYEE_ID"),
+    ("табельный номер 004512", "004512", "EMPLOYEE_ID"),
+    # tables: the column heading tells
+    (REPORT, "Mira Solen", "PERSON"),
+    (REPORT, "Tavin Orrel", "PERSON"),
+    (REPORT, "NW-XX-0618", "DOC_NUMBER"),
+    ("| Name | Role | Staff ID |\n|---|---|---|\n| **Mira Solen** | Regional Lead | A1042 |", "Mira Solen", "PERSON"),
+    ("| Name | Role | Staff ID |\n|---|---|---|\n| **Mira Solen** | Regional Lead | A1042 |", "A1042", "EMPLOYEE_ID"),
+    ("Name,Email\r\n\"Orrel, Tavin\",x\r\n", "Orrel, Tavin", "PERSON"),
+    ("id;first_name;lastName\n1;Mira;van Solen-Roe\n2;Tavin;Orrel", "Tavin", "PERSON"),
+    ("          Name  Department\n0  Mira Solen  Sales\n1  TAVIN ORREL  IT", "TAVIN ORREL", "PERSON"),
+    ("('Employee', 'Grade')\n('Mira Solen', 4)", "Mira Solen", "PERSON"),
+    ("Сотрудник\tДолжность\nИванова Анна\tБухгалтер", "Иванова Анна", "PERSON"),
+    ("| Project manager | Mira Solen |", "Mira Solen", "PERSON"),
 ]
 
 KEEP = [  # nothing private here
@@ -89,7 +104,12 @@ KEEP = [  # nothing private here
     "0x0000000000000000000000000000000000000000", "git commit 9fceb02d0ae598e95dc970b74767f19372d61af8",
     "Google LLC", "Copyright Microsoft Corporation", "diagnosis: the cache is stale", "import com.example.internal.Foo",
     "self.internal", "PA 12345", "swift build", "plate tectonics", "IP header", "phone: string", "seed phrase is missing",
-    "The quick brown Fox jumps", "Python 3.12.1 released", "Запусти тесты и исправь ошибку", "закон № 152-ФЗ",
+    "| Name | Price |\n|---|---|\n| Blue Widget | 500 |", "Name,Price,Stock\nBlue Widget,5,12",
+    "| Owner | Service |\n|---|---|\n| Platform Team | Billing |", "NAME   READY   AGE\nweb-12345   1/1   5d",
+    "| Contact | Role |\n|---|---|\n| TBD | Sales Lead |", "| user_id | total |\n|---|---|\n| 100234 | 5 |",
+    "Contact\nPrivacy Policy\nBlog\nGetting Started\nNews\nOpen Source", "def f(name, email):\n    Foo Bar, x",
+    "Employee ID,Hired\n2024-01-02,x", "Name | Email\nNew Feature | x | y",
+    'forms = ["ООО", "ПАО", "АО"]', "The quick brown Fox jumps", "Python 3.12.1 released", "Запусти тесты и исправь ошибку", "закон № 152-ФЗ",
 ]
 
 
@@ -120,7 +140,7 @@ def test_types_are_valid_placeholder_names():
 
 
 def test_odd_input_is_not_slow():
-    seeds = [" ", "Anna ", "A", "1", "1 ", "a1.", "ab:", "Anna-", "Regards\n", "Dear Anna ", "salary 1 ", "Acme & ",
+    seeds = [" ", "Anna ", "A", "1", "1 ", "a1.", "ab:", "Anna-", "Name,Role\nAnna Roe,x\n", "Contact\n", "Name\nAnna Roe\n", "name | ", "Regards\n", "Dear Anna ", "salary 1 ", "Acme & ",
              "seed phrase apple ", "Client" + " " * 200, "google.com/maps", "8 (916) ", "Ab Ab, "]
     for seed in seeds:
         text = (seed * 20000)[:20000]

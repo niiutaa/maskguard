@@ -43,3 +43,11 @@ def test_encrypted_vault_roundtrip(tmp_path):
     load_encrypted(v2, p, key)
     assert v2.lookup("<<EMAIL_1>>") == "jane@example.com"
     assert v2.placeholder_for("x@y.com", "EMAIL") == "<<EMAIL_2>>"
+
+
+def test_stored_punctuation_is_never_masked():
+    from maskguard.config import Config
+    from maskguard.detectors import Engine
+    v = Vault()
+    v.placeholder_for(",", "ORGANIZATION")  # saved by an older version
+    assert Engine(Config(), v).detect("a, b, c") == []

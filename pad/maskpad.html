@@ -256,6 +256,21 @@ function ruDetect(t, out, base) {
 const NOT_NAMES = new Set(["account", "accounts", "address", "admin", "administrator", "agent", "ai", "all", "and", "android", "anyone", "api", "april", "august", "automatic", "billing", "bot", "bug", "business", "card", "center", "centre", "claude", "client", "clients", "colleague", "colleagues", "comma", "community", "company", "contact", "contacts", "copilot", "customer", "customers", "data", "date", "day", "december", "default", "department", "desk", "developer", "developers", "director", "dr", "email", "emails", "engineering", "error", "everybody", "everyone", "example", "february", "file", "first", "folks", "friday", "friend", "friends", "general", "github", "gitlab", "google", "guest", "guys", "help", "history", "home", "human", "info", "information", "internal", "invoice", "it", "january", "java", "javascript", "july", "june", "last", "line", "linux", "login", "macos", "madam", "madame", "mail", "manager", "march", "marketing", "may", "message", "microsoft", "miss", "mobile", "model", "monday", "mr", "mrs", "ms", "mx", "name", "names", "new", "news", "no", "none", "note", "notes", "november", "null", "number", "october", "office", "ok", "online", "order", "orders", "page", "payment", "people", "phone", "please", "privacy", "product", "prof", "professor", "project", "python", "react", "reader", "readers", "recruiter", "reply", "report", "sales", "saturday", "security", "september", "server", "service", "services", "sir", "staff", "street", "subject", "sunday", "support", "team", "teams", "tel", "telephone", "test", "thanks", "the", "there", "thursday", "to", "today", "total", "tuesday", "type", "typescript", "undefined", "unknown", "us", "user", "users", "valued", "website", "wednesday", "welcome", "windows", "world", "yes", "you", "your", "август", "автор", "адрес", "апрель", "банк", "бухгалтерия", "вам", "вас", "ваш", "все", "всем", "город", "данные", "дата", "декабрь", "договор", "друг", "друзья", "заказ", "заказчик", "имя", "инженер", "исполнитель", "июль", "июнь", "карта", "клиент", "клиенты", "коллега", "коллеги", "команда", "компания", "май", "март", "менеджер", "мир", "номер", "ноябрь", "область", "октябрь", "отдел", "отсутствует", "партнеры", "партнёр", "партнёры", "поддержка", "покупатель", "почта", "россия", "сентябрь", "служба", "сотрудник", "ссылка", "суббота", "счет", "счёт", "тел", "телефон", "улица", "февраль", "январь"]);
 const NOT_ORGS = new Set(["adobe", "amazon", "anthropic", "apple", "atlassian", "canonical", "cloudflare", "copyright", "docker", "facebook", "free", "github", "gitlab", "google", "hashicorp", "ibm", "intel", "jetbrains", "meta", "microsoft", "mozilla", "mysql", "netflix", "nvidia", "openai", "oracle", "red", "redis", "samsung", "slack", "sony", "stripe", "sun", "the", "twitter", "vercel", "yandex"]);
 const NOT_SOCIAL = new Set(["about", "and", "api", "app", "are", "bot", "channel", "client", "events", "explore", "false", "feed", "group", "groups", "handle", "hashtag", "help", "home", "host", "integration", "intent", "jobs", "joinchat", "legal", "login", "name", "none", "null", "pages", "plugins", "policies", "privacy", "reel", "reels", "sdk", "search", "server", "settings", "share", "sharer", "sharer.php", "signup", "stories", "story", "support", "terms", "the", "token", "tr", "true", "user", "username", "watch"]);
+const NOT_PEOPLE = new Set(["account", "all", "and", "any", "anyone", "area", "bank", "board", "branch", "center", "centre", "client", "clients", "committee", "company", "contact", "corp", "customer", "customers", "data", "department", "dept", "desk", "director", "division", "email", "employee", "employees", "engineer", "engineering", "finance", "general", "group", "head", "human", "inc", "info", "internal", "job", "lead", "limited", "llc", "ltd", "manager", "marketing", "member", "n/a", "na", "name", "new", "no", "none", "number", "office", "officer", "operations", "owner", "partner", "people", "person", "phone", "planner", "product", "project", "public", "record", "region", "regional", "resources", "role", "sales", "senior", "service", "services", "software", "specialist", "staff", "status", "street", "support", "system", "systems", "tba", "tbd", "team", "teams", "technical", "test", "title", "total", "unit", "unknown", "user", "users", "vacant", "vice", "warehouse", "yes", "вакансия", "группа", "да", "департамент", "директор", "должность", "имя", "инженер", "итого", "клиент", "команда", "компания", "контакт", "менеджер", "нет", "общий", "отдел", "поддержка", "руководитель", "служба", "сотрудник", "специалист", "телефон", "филиал"]);
+const TABLE = {
+  SINGLE: new RegExp("^(?:(?:[^ ]+ ){0,2}(?:(?:first|last|middle|given|family|full|legal|maiden) name|surname|(?:employee|customer|client|patient|student|contact|manager) name|фамилия|отчество|фио|ф\\. ?и\\. ?о\\.))$"),
+  PERSON: new RegExp("^(?:(?:[^ ]+ ){0,2}(?:employees?|staff member|team member|colleague|worker|contractor|contact|contact person|manager|supervisor|customer|client|patient|candidate|applicant|student|teacher|attendee|participant|assignee|owner|author|reviewer|tenant|beneficiary|recipient|cardholder|account holder|signatory|doctor|physician|nurse|сотрудник|работник|клиент|пациент|кандидат|студент|контакт|контактное лицо|менеджер|руководитель|ответственный|исполнитель|получатель|владелец|представитель|врач)(?: name| full name)?)$"),
+  BARE: new RegExp("^(?:(?:name|person|имя|имя и фамилия))$"),
+  OTHER: new RegExp("^(?:(?:[^ ]+ ){0,2}(?:role|job title|position|department|dept|e-?mail|email address|phone|phone number|mobile|birth ?date|date of birth|dob|birthday|gender|salary|hire date|start date|office|должность|отдел|роль|телефон|почта|e-mail|дата рождения|пол|зарплата|оклад))$"),
+  PERSON_ID: new RegExp("^(?:(?:[^ ]+ ){0,2}(?:(?:employee|staff|worker|personnel|payroll|badge|patient|member|student|contractor|customer|client) (?:id|no\\.?|number|num|#|code|identifier)|табельный номер|таб\\. ?(?:№|номер)|(?:номер|код|id) (?:сотрудника|работника|клиента|пациента|студента)))$"),
+  ANY_ID: new RegExp("^(?:(?:[^ ]+ ){0,3}(?:id|identifier|code|код|идентификатор))$"),
+  NAME: new RegExp("^(?:[A-ZА-ЯЁÀ-Þ][A-Za-zА-Яа-яЁёÀ-ɏ'’.-]*,?(?: (?:(?:de|da|do|dos|del|della|di|la|le|van|von|der|den|ter|bin|ibn|al|el|оглы|кызы) ){0,2}[A-ZА-ЯЁÀ-Þ][A-Za-zА-Яа-яЁёÀ-ɏ'’.-]*){0,3})$"),
+  ID_VALUE: new RegExp("^(?:(?=.*(?:[A-Za-zА-Яа-яЁё]|\\d{5}))(?=(?:.*\\d){3})[A-Za-zА-Яа-яЁё0-9][A-Za-zА-Яа-яЁё0-9/_-]{2,39})$"),
+  DATE: new RegExp("^(?:(?:\\d{4}[/_-]\\d{1,2}|\\d{1,2}[/_-]\\d{1,2}[/_-]\\d{2,4}|\\d{1,2}[/_-][A-Za-z]{3}).*)$"),
+  RULER: new RegExp("^(?:[-=+:| \\t]*)$"),
+  CUSTOMER: new RegExp("(?:customer|client|клиента)"),
+  HINT: new RegExp("name|employee|staff|member|colleague|worker|contract|contact|manager|supervisor|customer|client|patient|candidate|applicant|student|teacher|attendee|participant|assignee|owner|author|reviewer|tenant|beneficiary|recipient|holder|signatory|doctor|physician|nurse|person|payroll|badge|фамил|отчеств|фио|ф\\. ?и\\.|имя|сотрудник|работник|клиент|пациент|кандидат|студент|контакт|менеджер|руководител|ответственн|исполнител|получател|владел|представител|врач|табел|таб\\."),
+};
 const MORE = [
   ["PERSON", new RegExp("(?<![A-Za-zА-Яа-яЁёÀ-ɏ0-9_])(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof|Professor|Sir|Madame)\\.?[ \\t]+((?:[A-ZÀ-Þ](?:['’][A-Z])?[a-zß-ɏ]+(?:[A-Z][a-z]+)?(?:-[A-ZÀ-Þ][a-zß-ɏ]+)?(?:[ \\t]+(?:[A-Z]\\.[ \\t]+)?[A-ZÀ-Þ](?:['’][A-Z])?[a-zß-ɏ]+(?:[A-Z][a-z]+)?(?:-[A-ZÀ-Þ][a-zß-ɏ]+)?){0,2}|[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?(?:[ \\t]+[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?){0,2}))(?![A-Za-zА-Яа-яЁёÀ-ɏ0-9_])", "dg"), "name", 40],
   ["PERSON", new RegExp("(?<![A-Za-zА-Яа-яЁёÀ-ɏ0-9_])(?:[Гг]-(?:н|на|ну|ном|жа|жи|же|жу|жой)|[Гг]осподин[а-яё]*|[Гг]оспож[а-яё]+|[Гг]ражданин[а-яё]*|[Гг]ражданк[а-яё]+)[ \\t]+([А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?(?:[ \\t]+[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?){0,2})(?![A-Za-zА-Яа-яЁёÀ-ɏ0-9_])", "dg"), "name", 40],
@@ -284,6 +299,8 @@ const MORE = [
   ["DRIVER_LICENSE", new RegExp("(?<![A-Za-zА-Яа-яЁёÀ-ɏ0-9_])(?:водительск[а-яё]+[ \\t]+(?:удостоверени[а-яё]+|прав[а-яё]*)|в/у)[ \\t]*[:№-]*[ \\t]*(\\d{2}[ ]?[\\dА-Я]{2}[ ]?\\d{6})(?!\\d)", "dgi"), "", 40],
   ["DOC_NUMBER", new RegExp("(?<![A-Za-zА-Яа-яЁёÀ-ɏ0-9_])(?:contract|agreement|invoice|policy|claim|customer|client|member(?:ship)?|booking|reservation|order|loyalty|student|employee|patient|insurance(?:[ \\t]+policy)?)(?:[ \\t_-]*(?:number|num|no\\.?|nr\\.?|id|code|номер|№|#))[ \\t]*[:=#№-]*[ \\t]*((?=[^\\s]*\\d[^\\s]*\\d[^\\s]*\\d)[A-ZА-ЯЁa-zа-яё0-9][A-ZА-ЯЁa-zа-яё0-9/_-]{2,30}[A-ZА-ЯЁa-zа-яё0-9])(?![A-Za-zА-Яа-яЁёÀ-ɏ0-9_])", "dgi"), "doc", 40],
   ["DOC_NUMBER", new RegExp("(?<![A-Za-zА-Яа-яЁёÀ-ɏ0-9_])(?:договор[а-яё]*|контракт[а-яё]*|соглашени[а-яё]+|полис[а-яё]*(?:[ \\t]+(?:омс|дмс|осаго|каско))?|заказ[а-яё]*|накладн[а-яё]+|сч[её]т-фактур[а-яё]+|дел[оау]|заявк[а-яё]+|акт[а-яё]*)(?:[ \\t]+(?:номер|N)|[ \\t]*№)[ \\t]*[:]?[ \\t]*((?=[^\\s]*\\d[^\\s]*\\d[^\\s]*\\d)[A-ZА-ЯЁa-zа-яё0-9][A-ZА-ЯЁa-zа-яё0-9/_-]{2,30}[A-ZА-ЯЁa-zа-яё0-9])(?![A-Za-zА-Яа-яЁёÀ-ɏ0-9_])", "dgi"), "doc", 40],
+  ["EMPLOYEE_ID", new RegExp("(?<![A-Za-zА-Яа-яЁёÀ-ɏ0-9_])((?:[A-Z0-9]{1,6}[-_]){0,2}(?:EMP|EMPL|EMPLOYEE|STAFF)[-_]?\\d{3,10})(?![A-Za-zА-Яа-яЁёÀ-ɏ0-9_])", "dg"), "", 40],
+  ["EMPLOYEE_ID", new RegExp("(?<![A-Za-zА-Яа-яЁёÀ-ɏ0-9_])(?:табельн[а-яё]+[ \\t]+номер[а-яё]*|таб\\.[ \\t]*(?:№|номер))[ \\t]*[:=№#-]*[ \\t]*((?=[^\\s]*\\d[^\\s]*\\d[^\\s]*\\d)[A-ZА-ЯЁa-zа-яё0-9][A-ZА-ЯЁa-zа-яё0-9/_-]{2,30}[A-ZА-ЯЁa-zа-яё0-9])(?![A-Za-zА-Яа-яЁёÀ-ɏ0-9_])", "dgi"), "doc", 40],
   ["MEDICAL_ID", new RegExp("(?<![A-Za-zА-Яа-яЁёÀ-ɏ0-9_])(?:mrn|medical[ \\t]+record(?:[ \\t_-]*(?:number|num|no\\.?|nr\\.?|id|code|номер|№|#))|health[ \\t]+(?:insurance|plan)(?:[ \\t_-]*(?:number|num|no\\.?|nr\\.?|id|code|номер|№|#))|medicare(?:[ \\t_-]*(?:number|num|no\\.?|nr\\.?|id|code|номер|№|#))|nhs(?:[ \\t_-]*(?:number|num|no\\.?|nr\\.?|id|code|номер|№|#))|полис[а-яё]*(?:[ \\t]+(?:омс|дмс))|енп|медицинск[а-яё]+[ \\t]+карт[а-яё]+)[ \\t]*[:=#№-]*[ \\t]*([A-Z0-9][A-Z0-9 -]{4,20}[A-Z0-9])(?![A-Za-zА-Яа-яЁёÀ-ɏ0-9_])", "dgi"), "d5", 40],
   ["TAX_ID", new RegExp("(?<![A-Za-zА-Яа-яЁёÀ-ɏ0-9_])(?:ein|vat(?:(?:[ \\t_-]*(?:number|num|no\\.?|nr\\.?|id|code|номер|№|#)))?|itin|fein)[ \\t]*[:=#№-]*[ \\t]*([A-Z]{0,3}[ ]?\\d[\\d .-]{5,14}\\d)(?![A-Za-zА-Яа-яЁёÀ-ɏ0-9_])", "dgi"), "d7", 40],
   ["VIN", new RegExp("(?<![A-Za-zА-Яа-яЁёÀ-ɏ0-9_])(?:vin(?:[ -]?(?:code|код|number))?|вин(?:-?код)?)[ \\t]*(?:[:=#№—–-]|is(?=[ \\t]+))?[ \\t]*([A-HJ-NPR-Z0-9]{17})(?![A-Za-zА-Яа-яЁёÀ-ɏ0-9_])", "dgi"), "", 40],
@@ -332,6 +349,95 @@ function moreDetect(t, out) {
   for (const [type, re, check, pri] of MORE) for (const m of t.matchAll(re)) {
     if (m[1].startsWith("<<") || !CHECKS[check](m[1])) continue;
     out.push({ s: m.indices[1][0], e: m.indices[1][1], type, pri });
+  }
+}
+// Names and IDs in tables, recognised by their column heading: = maskguard/detectors/tables.py
+function tableDetect(t, out) {
+  if (!TABLE.HINT.test(t.toLowerCase())) return;
+  const MAX_LINE = 2000, MAX_HEAD = 40, MAX_COLS = 12, text = ([s, e]) => t.slice(s, e), len = c => c[1] - c[0];
+  const people = c => c === "single" || c === "name";
+  const add = ([s, e], type) => { if (!t.startsWith("<<", s)) out.push({ s, e, type, pri: 40 }); };
+  const trim = (s, e, chars) => { while (s < e && chars.includes(t[s])) s++; while (e > s && chars.includes(t[e - 1])) e--; return [s, e]; };
+  const cells = ([s, e], kind) => {
+    const cuts = [], done = [];
+    if (kind === "gap") {
+      [s, e] = trim(s, e, " \t\r");
+      for (const m of t.slice(s, e).matchAll(/ {2,}|\t+/g)) cuts.push([s + m.index, s + m.index + m[0].length]);
+    } else {
+      if (kind === ",") [s, e] = trim(s, e, " \t\r()[]");
+      else if (kind === "|") { [s, e] = trim(s, e, " \t\r"); const b = e - s > 1 && t[e - 1] === "|" ? 1 : 0; if (s < e && t[s] === "|") s++; e -= b; }
+      let quoted = false;
+      for (let i = s; i < e; i++) { if (t[i] === '"' && ",;".includes(kind)) quoted = !quoted; else if (t[i] === kind && !quoted) cuts.push([i, i + 1]); }
+    }
+    for (const [a, b] of [...cuts, [e, e]]) { done.push(trim(s, a, " \t\r\"'*`")); s = b; }
+    return done;
+  };
+  const head = v => v.replace(/([a-zа-яё])([A-ZА-ЯЁ])/g, "$1 $2").replace(/[ _\t ]+/g, " ").replace(/^[ :]+|[ :]+$/g, "").toLowerCase();
+  const isName = (v, single) => {
+    v = v.replace(/[ \t ]+/g, " ");
+    const words = v.toLowerCase().replace(/,/g, "").split(" ");
+    return v.length <= 60 && words.length >= (single ? 1 : 2) && TABLE.NAME.test(v)
+      && !words.some(w => NOT_PEOPLE.has(w.replace(/^\.+|\.+$/g, ""))) && /[A-Za-zА-Яа-яЁёÀ-ɏ]{2}/.test(v);
+  };
+  const isId = v => TABLE.ID_VALUE.test(v) && !TABLE.DATE.test(v);
+  const columns = heads => {
+    const cols = new Map();
+    heads.forEach((h, i) => {
+      if (TABLE.PERSON_ID.test(h)) cols.set(i, TABLE.CUSTOMER.test(h) ? "DOC_NUMBER" : "EMPLOYEE_ID");
+      else if (TABLE.SINGLE.test(h)) cols.set(i, "single");
+      else if (TABLE.PERSON.test(h) || (TABLE.BARE.test(h) && heads.some(x => TABLE.OTHER.test(x) || TABLE.PERSON_ID.test(x)))) cols.set(i, "name");
+    });
+    if ([...cols.values()].some(people)) heads.forEach((h, i) => { if (!cols.has(i) && TABLE.ANY_ID.test(h)) cols.set(i, "DOC_NUMBER"); });
+    return cols;
+  };
+  const hit = (v, col) => people(col) ? (isName(v, col === "single") ? "PERSON" : null) : isId(v) ? col : null;
+  const lines = []; let p = 0;
+  for (const part of t.split("\n")) { lines.push([p, p + part.length]); p += part.length + 1; }
+
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i++];
+    if (len(line) > MAX_LINE || !TABLE.HINT.test(text(line).toLowerCase())) continue;
+    for (const kind of ["|", "\t", ";", ",", "gap"]) {
+      const top = cells(line, kind);
+      if (top.length < 2) continue;
+      const heads = top.map(c => head(text(c)));
+      if (top.length === 2 && kind !== "," && (TABLE.SINGLE.test(heads[0]) || TABLE.PERSON.test(heads[0])) && isName(text(top[1]), false)) { add(top[1], "PERSON"); break; }
+      const cols = top.every(c => len(c) <= MAX_HEAD) ? columns(heads) : new Map();
+      if (!cols.size) continue;
+      let j = i, blank = 0;
+      for (; j < lines.length && len(lines[j]) <= MAX_LINE; j++) {
+        const raw = text(lines[j]).replace(/^\r+|\r+$/g, "");
+        if (TABLE.RULER.test(raw)) { blank = raw.trim() ? 0 : blank + 1; if (blank > 1) break; continue; }
+        blank = 0;
+        const row = cells(lines[j], kind), shift = row.length === top.length + 1 && /^\d+$/.test(text(row[0])) ? 1 : 0;
+        if (row.length - shift !== top.length) break;
+        for (const [c, col] of cols) { const type = hit(text(row[c + shift]), col); if (type) add(row[c + shift], type); }
+      }
+      i = j;
+      break;
+    }
+  }
+
+  const one = lines.map(([s, e]) => trim(s, e, " \t\r")).filter(c => c[0] < c[1]), val = k => text(one[k]);
+  for (let i = 0; i < one.length; i++) {
+    if (len(one[i]) > MAX_HEAD || !TABLE.HINT.test(val(i).toLowerCase())) continue;
+    for (let n = 2; n <= MAX_COLS && i + n < one.length; n++) {
+      let first = i;
+      while (first > 0 && i - first < n - 1 && len(one[first - 1]) <= MAX_HEAD) first--;
+      const around = one.slice(first, i + n).map(c => len(c) <= MAX_HEAD ? head(text(c)) : "");
+      const cols = columns(around), col = cols.get(i - first);
+      if (!people(col) || !isName(val(i + n), col === "single")) continue;
+      if (!around.some(h => TABLE.OTHER.test(h) || TABLE.PERSON_ID.test(h) || TABLE.ANY_ID.test(h))) continue;
+      let k = 1;
+      while (i + (k + 1) * n < one.length && isName(val(i + (k + 1) * n), col === "single")) k++;
+      const ids = [...cols].filter(([c, ty]) => !people(ty) && isId(val(first + c + n))).map(([c, ty]) => [first + c, ty]);
+      if (k < 2 && !ids.length) continue;
+      for (let r = 1; r <= k; r++) {
+        add(one[i + r * n], "PERSON");
+        for (const [c, ty] of ids) if (c + r * n < one.length && isId(val(c + r * n))) add(one[c + r * n], ty);
+      }
+      break;
+    }
   }
 }
 function entropy(t, out) {
@@ -386,10 +492,12 @@ function detect(t) {
   });
   ruDetect(t, out, 10 + D.length);
   moreDetect(t, out);
+  tableDetect(t, out);
   entropy(t, out);
   const known = termRegex([...S.byValue.keys()].filter(v => v));
   if (known) for (const m of t.matchAll(known)) { const v = [...S.byValue.keys()].find(k => k.toLowerCase() === m[0].toLowerCase()); out.push({ s: m.index, e: m.index + m[0].length, type: (S.byValue.get(v) || "").replace(/^<<|_\d+>>$/g, "") || "CUSTOM", pri: 90 }); }
-  const kept = out.filter(sp => !S.allow.has(t.slice(sp.s, sp.e).toLowerCase()) && sp.e > sp.s);
+  const kept = out.filter(sp => !S.allow.has(t.slice(sp.s, sp.e).toLowerCase()) && sp.e > sp.s
+    && (sp.pri === 0 || sp.e - sp.s > 5 || /[\p{L}\p{N}]/u.test(t.slice(sp.s, sp.e))));  // never bare punctuation
   // The longest match wins, so an "Always mask" word inside an email never leaves the rest
   // of the address visible. A user's word or known value that only partly overlaps is joined
   // with what it overlaps: nothing either of them covers may stay readable.
