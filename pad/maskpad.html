@@ -339,6 +339,8 @@ function entropy(t, out) {
     const s = m[0].replace(/=+$/, "");
     if (s.length < 24 || /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(s) || /^[0-9a-fA-F]+$/.test(s)) continue;
     if (s.includes("//") || (s.match(/\//g) || []).length > 3 || (s.match(/-/g) || []).length > Math.floor(s.length / 6) || (s.match(/_/g) || []).length > Math.floor(s.length / 6)) continue;
+    const words = s.replace(/(?<![0-9a-fA-F])[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(?![0-9a-fA-F])/g, "");
+    if (words !== s && !/\d/.test(words)) continue;
     if (!(/[a-z]/.test(s) && /[A-Z]/.test(s) && /\d/.test(s))) continue;
     if ((s.replace(/\d+$/, "").match(/\d/g) || []).length < 2) continue;
     let sw = 0; for (let i = 1; i < s.length; i++) if (cls(s[i]) !== cls(s[i - 1])) sw++;

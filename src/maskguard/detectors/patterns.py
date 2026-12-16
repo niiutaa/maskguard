@@ -118,6 +118,7 @@ ADDRESS_RE = re.compile(
 
 ENTROPY_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9+/_=-])[A-Za-z0-9+/_-]{16,}={0,2}(?![A-Za-z0-9+/_=-])")
 UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+UUID_PART_RE = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(?![0-9a-fA-F])")
 HEX_RE = re.compile(r"[0-9a-fA-F]+")
 
 
@@ -253,6 +254,9 @@ def entropy(t: str, min_length: int = 24, threshold: float = 4.0) -> Iterator[Hi
             continue
         if "//" in s or s.count("/") > 3 or s.count("-") > len(s) // 6 or s.count("_") > len(s) // 6:
             continue  # paths, kebab/snake identifiers
+        words, ids = UUID_PART_RE.subn("", s)
+        if ids and not any(c.isdigit() for c in words):
+            continue  # an ID inside a path or name, such as notes/local_<uuid>
         if not (any(c.islower() for c in s) and any(c.isupper() for c in s) and any(c.isdigit() for c in s)):
             continue
         digits = s.rstrip("0123456789")

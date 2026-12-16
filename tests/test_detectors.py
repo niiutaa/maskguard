@@ -255,3 +255,15 @@ def test_labelled_values(text, expected):
 ])
 def test_labelled_values_not_in_ordinary_text(text):
     assert _lb(text) == []
+
+
+U = "482c17d9-35ab-6e20-7f41-918bcd52e067"  # invented; mixed enough to look random to the entropy rule
+
+
+def test_an_id_inside_a_path_is_not_a_secret():
+    from maskguard.detectors import patterns
+    path = f"/Users/pat/Library/Application Support/Claude/side-session-notes/local_{U}"
+    assert not list(patterns.entropy(path))
+    # random text next to an ID, and keys without one, still count
+    for key in (f"Zq7RtB2x/Kp9LmW4v/{U}", "Zq7RtB2xKp9LmW4vNc3YhD8sGf5J"):
+        assert [(s, e) for s, e, _ in patterns.entropy(f"key is {key} ok")] == [(7, 7 + len(key))], key
