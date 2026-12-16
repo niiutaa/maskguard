@@ -240,8 +240,19 @@ FILES_NOTE = ("Files attached with @ go to Claude without any masking, so maskgu
 PASTE_TAG = re.compile(r'\n*^[ \t]*</?pasted_content id="[0-9a-fA-F]{1,16}">[ \t]*$\n?', re.M)
 
 
-def without_paste_tags(text: str) -> str:
-    return PASTE_TAG.sub("\n", text).strip("\n") if PASTE_TAG.search(text) else text
+# It also puts notes of its own in front of some prompts, such as the first one of a session without a folder.
+APP_NOTE = re.compile(r"\s*<system-reminder>\n.*?\n</system-reminder>[ \t]*(?:\n\s*|$)", re.S)
+
+
+def without_app_text(text: str) -> str:
+    """The prompt as the user wrote it. A note in which something was masked stays, so the user sees where it was."""
+    if PASTE_TAG.search(text):
+        text = PASTE_TAG.sub("\n", text).strip("\n")
+    while True:
+        m = APP_NOTE.match(text)
+        if not m or PH_ANY.search(m.group()) or not text[m.end():].strip():
+            return text
+        text = text[m.end():]
 
 
 def blocked_prompt_message(masked: str, items: list[dict], copied: bool, files: list[str] = ()) -> str:
@@ -464,7 +475,7 @@ def inapp_command(cmd: str, rest: str, args: list[str], sid: str) -> str:
 
 
 def run_local_command(prompt: str, sid: str) -> str:
-    head, rest = (without_paste_tags(prompt).split(None, 1) + [""])[:2]
+    head, rest = (prompt.split(None, 1) + [""])[:2]
     cmd = head.split(":", 1)[1].strip().lower()
     if cmd not in COMMANDS:
         return f"unknown maskguard command {cmd!r}. Try /maskguard:help"
@@ -543,7 +554,7 @@ def main() -> None:
     mode = hook_mode()
 
     if event == "UserPromptSubmit":
-        prompt = (data.get("prompt") or "").strip()
+        prompt = without_app_text(data.get("prompt") or "").strip()
         if prompt.lower().startswith("/maskguard:"):
             emit({"decision": "block", "reason": TAG + "\n" + run_local_command(prompt, sid),
                   "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "suppressOriginalPrompt": True}})
@@ -565,7 +576,7 @@ def main() -> None:
                   "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "suppressOriginalPrompt": True}})
         if not r["items"] and not files:
             sys.exit(0)
-        masked = without_paste_tags(r["masked"])  # after masking, so everything that arrived was checked
+        masked = without_app_text(r["masked"])  # after masking, so everything that arrived was checked
         copied = copy_to_clipboard(masked)
         emit({"decision": "block", "reason": blocked_prompt_message(masked, r["items"], copied, files),
               "systemMessage": blocked_prompt_notice(r["items"], copied),

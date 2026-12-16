@@ -330,3 +330,32 @@ def test_text_posing_as_a_picture_is_masked(home):
         _, out, _ = run(home, {"hook_event_name": "PostToolUse", "session_id": "s1", "tool_name": "x", "tool_input": {},
                                "tool_response": {"type": "image", "data": v}})
         assert "pat@" not in json.dumps(out)
+
+
+NOTE = "<system-reminder>\nThe user started this session without a folder.\n\nWork in the scratch one.\n</system-reminder>\n"
+
+
+def ready(out):
+    return out["reason"].split("Enter):\n\n", 1)[1].split("\n\nHidden from Claude", 1)[0]
+
+
+def test_the_apps_note_stays_out_of_the_masked_prompt(home):
+    ph1 = "<" + "<EMAIL_1>" + ">"
+    paste = '\n\n<pasted_content id="7ef2">\n%s</pasted_content id="7ef2">\n'
+    for text in (NOTE + "\n\nTo: pat@example.com", NOTE + NOTE + "\nTo: pat@example.com",
+                 paste % (NOTE + "\n\nTo: pat@example.com\n"), paste % NOTE + "\nTo: pat@example.com"):
+        _, out, _ = prompt(home, text)
+        assert ready(out) == "    To: " + ph1, text
+    # not at the start: the user's own text
+    _, out, _ = prompt(home, "To: pat@example.com\n" + NOTE + "end")
+    assert "started this session" in ready(out)
+
+
+def test_a_note_with_a_hidden_value_is_still_shown(home):
+    _, out, _ = prompt(home, NOTE.replace("a folder", "a folder of pat@example.com") + "\nHello")
+    assert out["decision"] == "block" and "started this session" in ready(out)
+
+
+def test_command_after_the_apps_note_runs_locally(home):
+    _, out, _ = prompt(home, NOTE + "\n\n/maskguard:help")
+    assert out["decision"] == "block" and "/maskguard:pad" in out["reason"]
