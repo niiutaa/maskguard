@@ -12,6 +12,7 @@ Run: python -m maskguard.inapp   (the hooks start it on demand)
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -48,6 +49,18 @@ def socket_path(home: Path | None = None) -> Path:
     if st.st_uid != os.getuid() or st.st_mode & 0o077:
         raise PermissionError(f"{d} is not private")
     return d / (hashlib.sha256(str(home).encode()).hexdigest()[:16] + ".sock")
+
+
+def is_picture(v) -> bool:
+    """Base64 of a PNG, JPEG, GIF or WebP file. Rules for secrets would hit such data at random and break the picture."""
+    if not isinstance(v, str) or not v.startswith(("iVBORw0KGgo", "/9j/", "R0lGOD", "UklGR")):
+        return False
+    try:
+        raw = base64.b64decode(v, validate=True)  # anything but pure base64 is text, and gets masked
+    except ValueError:
+        return False
+    return (raw.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a"))
+            or raw[:4] == b"RIFF" and raw[8:12] == b"WEBP")
 
 
 class Session:
@@ -176,7 +189,7 @@ class State:
             if isinstance(o, list):
                 return [walk(x) for x in o]
             if isinstance(o, dict):
-                return {k: walk(v) for k, v in o.items()}
+                return {k: v if k in ("data", "base64") and is_picture(v) else walk(v) for k, v in o.items()}
             return o
 
         return walk(obj), count

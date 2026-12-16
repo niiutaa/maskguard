@@ -305,3 +305,28 @@ def test_pasted_command_arguments_work(home):
     assert "pasted_content" not in (home / "dictionary.toml").read_text()
     _, out, _ = prompt(home, "Tell me about Falconware")
     assert out["decision"] == "block" and "Falconware  →" in out["reason"]
+
+
+def test_pictures_are_left_intact_but_text_beside_them_is_masked(home):
+    import base64
+    import random
+    heads = {"png": b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR", "jpeg": b"\xff\xd8\xff\xe0", "gif": b"GIF89a", "webp": b"RIFF\0\0\0\0WEBP"}
+    for i, (kind, head) in enumerate(heads.items()):
+        pic = base64.b64encode(head + random.Random(i).randbytes(60000)).decode()
+        for resp in ([{"type": "image", "data": pic, "mimeType": f"image/{kind}"}],
+                     [{"type": "image", "source": {"type": "base64", "media_type": f"image/{kind}", "data": pic}}],
+                     {"type": "image", "file": {"base64": pic, "type": f"image/{kind}"}}):
+            _, out, _ = run(home, {"hook_event_name": "PostToolUse", "session_id": "s1", "tool_name": "x", "tool_input": {},
+                                   "tool_response": [resp, {"type": "text", "text": "mail pat@example.com"}]})
+            new = json.dumps(out["hookSpecificOutput"]["updatedToolOutput"])
+            assert pic in new and "pat@" not in new
+            _, out, _ = run(home, {"hook_event_name": "PostToolUse", "session_id": "s1", "tool_name": "x", "tool_input": {},
+                                   "tool_response": resp})
+            assert out is None
+
+
+def test_text_posing_as_a_picture_is_masked(home):
+    for v in ("iVBORw0KGgo pat@example.com", "/9j/ pat@example.com", "pat@example.com"):
+        _, out, _ = run(home, {"hook_event_name": "PostToolUse", "session_id": "s1", "tool_name": "x", "tool_input": {},
+                               "tool_response": {"type": "image", "data": v}})
+        assert "pat@" not in json.dumps(out)

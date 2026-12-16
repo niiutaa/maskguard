@@ -1,7 +1,7 @@
 {
   "name": "maskguard",
   "displayName": "maskguard",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Keeps personal data and secrets away from Claude: finds emails, phone numbers, card numbers, passwords and keys, shows you each substitution, and swaps them for placeholders before Claude sees them. Works in the Claude app's Code tab with your own account, plus a mask pad for Chat. Runs on your computer.",
   "author": {
     "name": "Nikita",
