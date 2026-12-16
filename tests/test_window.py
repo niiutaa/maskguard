@@ -102,10 +102,10 @@ def test_the_check_before_sending(env, tmp_path):  # noqa: F811
     src = REPO / "src/maskguard"
     (tmp_path / "window.swift").write_text((src / "window.swift").read_text().split("@main")[0])
     subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-o", str(tmp_path / "t"), str(tmp_path / "window.swift"),
-                    str(src / "gate.swift"), str(REPO / "tests/window/main.swift")], check=True)
+                    str(src / "gate.swift"), str(src / "reveal.swift"), *map(str, (REPO / "tests/window").glob("*.swift"))], check=True)
     home = Path(env["MASKGUARD_HOME"])
     (home / "window.json").write_text(json.dumps({"python": sys.executable, "src": str(REPO / "src"), "home": str(home)}))
-    r = subprocess.run([str(tmp_path / "t")], env=env, capture_output=True, text=True, timeout=180)
+    r = subprocess.run([str(tmp_path / "t")], env=env, capture_output=True, text=True, timeout=280)
     if r.returncode == 3:
         pytest.skip(r.stdout)
     assert r.returncode == 0, r.stdout

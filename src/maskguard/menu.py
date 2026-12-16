@@ -209,6 +209,8 @@ def window() -> int:
                 last = m.end()
         parts.append({"text": text[last:], "hidden": False})
         answer = {"parts": [p for p in parts if p["text"]], "unknown": len(phs) - len(values)}
+    elif op == "values":
+        answer = {"values": real_values(sorted(set(fm.PH_RE.findall(text))))}
     elif op == "files":
         answer = {"files": attachments(q["paths"])}
     elif op in ("always", "never"):
@@ -329,7 +331,8 @@ def quit_window() -> None:
 
 def install_window_app(root: Path, home: Path) -> bool:
     """Compile window.swift into maskguard.app.  False: no compiler, or it failed."""
-    sources = [root / "src/maskguard/window.swift", root / "src/maskguard/gate.swift"]
+    sources = [root / "src/maskguard/window.swift", root / "src/maskguard/gate.swift",
+               root / "src/maskguard/reveal.swift"]
     # asking for the compiler when it isn't there would open Apple's installer
     if subprocess.run(["xcode-select", "-p"], capture_output=True).returncode or not all(s.exists() for s in sources):
         return False

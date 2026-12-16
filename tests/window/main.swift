@@ -138,6 +138,9 @@ for s in ["Stop response", "Resend code settings", "Share", "Sender list"] { che
 for s in ["Add files or photos", "Attach", "Upload a file", "Добавить файлы или фото", "Прикрепить"] { check("Attach: \(s)", Screen.matches(Screen.attach, s)) }
 for s in ["Add to project", "New chat", "Добавить в проект"] { check("not Attach: \(s)", !Screen.matches(Screen.attach, s)) }
 
+testReveal()
+testFiles(file, pic)
+
 try? FileManager.default.removeItem(at: folder)
 pb.clearContents(); pb.writeObjects(saved)
 print("failed:", bad)

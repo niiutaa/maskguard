@@ -116,7 +116,8 @@ Without the automatic check, or for very sensitive text:
 The first time you open it, maskguard asks whether to check your messages in the Claude app's chat and in ChatGPT. Say yes and allow **maskguard** under System Settings → Privacy & Security → Accessibility. Then type in those apps as usual:
 
 - **Text:** press Enter or click Send. maskguard holds the message and checks it. Nothing private: it's sent as usual. Otherwise the window opens with the masked text; **Enter** there puts the masked text into the app and sends it, **Esc** sends nothing.
-- **Files:** paste a file (⌘V), drop it on the app, press ⌘U or use the app's attach button. maskguard makes a masked copy, shows how much it hid, and attaches the copy. Your file doesn't change. Pictures and scans can't be checked; they're attached only if you say so.
+- **Files:** paste a file (⌘V), drop it on the app, or use the app's attach button. When the app opens its window for choosing a file, maskguard closes it and opens its own. It makes a masked copy, shows how much it hid, and attaches the copy. Your file doesn't change. Pictures and scans can't be checked; they're attached only if you say so.
+- **If a file got in some other way,** the message is held when you send it, and you decide. The app may have uploaded the file already by then.
 - **Pasted text** is masked as you paste it.
 
 If maskguard can't read the message box, or can't confirm that the box holds only masked text, nothing is sent and it tells you. Claude's Code tab is left to the plugin.
@@ -126,19 +127,28 @@ The shield in the menu bar shows the state: filled = messages are checked; with 
 Its limits:
 
 - **Drafts.** An AI app may save what you type before you press Enter; maskguard can't prevent that. For anything very sensitive, write in the window (⌃⌥M) instead.
-- **Ways around it.** Voice, menu commands such as Edit → Paste, files chosen with the keyboard, and Send or attach buttons that maskguard doesn't recognise aren't covered. AI websites in a browser aren't covered either.
+- **Ways around it.** Voice, screenshots made by the app itself, menu commands such as Edit → Paste, and Send buttons that maskguard doesn't recognise aren't covered. AI websites in a browser aren't covered either.
 - **It must be running.** When maskguard is closed, nothing is checked. It opens when you log in, unless you switch that off.
 
-**Copy a check report** in the menu copies what maskguard recognises in the app you used last: kinds of controls and counts, none of your text.
+#### Real values in replies
+
+**Show real values in replies (only to me)** in the shield's menu draws the real values, underlined on green, over the placeholders in the AI app. Point at a shortened value to see all of it. They're drawn in a window of maskguard's own: the app and the AI still have only the placeholders.
+
+- For this maskguard reads the text on the visible page. It keeps only the values, in memory, while this is on.
+- The message box keeps its placeholders, so you see what will be sent.
+- **The app's own buttons still use placeholders**, for example Copy or Send via Gmail. To get a text with the real values, copy it, press **⌃⌥M** and choose **Copy with real values**.
+- Screenshots and shared screens can show the values. maskguard asks macOS to leave them out, but newer versions of macOS don't always do that. Switch this off before you share your screen or let an AI look at it.
+
+**Copy a check report** in the menu copies what maskguard recognises in the app you used last, and what it did lately: kinds of controls and events, and counts. No text and no file names.
 
 #### The shield's menu
 
-- **Check messages and files before they're sent** switches the automatic check on or off. With the permission, maskguard sees your key presses and, in the AI apps only, the message box. It uses them only for this check, stores no keys and sends nothing.
+- **Check messages and files before they're sent** switches the automatic check on or off. With the permission, maskguard sees your key presses and, in the AI apps only, the message box (and the page, if real values are shown in replies). It uses them only for this check, stores no keys and sends nothing.
 - **Let maskguard paste for me** is the same permission without the check: Enter in the window pastes the text into the app.
 - **Mask copied text in AI apps** (off at first) masks what you copied while Claude or ChatGPT is in front, and gives the original back when you leave. Other apps can be added: open the app, then the shield's menu. It covers copied text only, not typing, files or pictures. Leave it off if you paste private data into Claude's Code tab: the plugin masks there already, and can't restore placeholders made here.
 - **Open at login**.
 
-The app is compiled on your Mac from `src/maskguard/window.swift` and `gate.swift`.
+The app is compiled on your Mac from `window.swift`, `gate.swift` and `reveal.swift` in `src/maskguard`.
 
 ## Using it in Chat: the mask pad
 

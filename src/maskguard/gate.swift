@@ -6,7 +6,9 @@
 //                                replaces the text in the box, the box is read once more, and only then the press goes through.
 //   ⌘V                           copied text is masked first; copied files are swapped for masked copies
 //   dropping files on the app    the drop is cancelled; masked copies are offered instead
-//   Attach / Upload, ⌘U          maskguard asks for the files itself, and attaches masked copies
+//   choosing a file              the app's "choose a file" window is closed as soon as it opens, whatever opened it; maskguard
+//                                asks for the files itself, and attaches masked copies
+// Should a file get in some other way, the message is held at Send, and the user decides.
 //
 // In every doubt the press is held back and the user is told.  Keys are never stored, and no text is logged.
 // Claude's Code tab is left alone: the maskguard plugin checks messages there.
@@ -74,18 +76,69 @@ enum Screen {
 
     static func value(_ box: AXUIElement) -> String? { get(box, kAXValueAttribute) as? String }
 
-    static func search(_ pid: pid_t, _ wanted: (AXUIElement, String) -> Bool) -> [AXUIElement] {
-        let a = app(pid)
-        guard let w = element(a, kAXFocusedWindowAttribute) ?? element(a, kAXMainWindowAttribute) else { return [] }
+    static func search(_ pid: pid_t, first: Bool = false, _ wanted: (AXUIElement, String) -> Bool) -> [AXUIElement] {
+        guard let w = window(pid) else { return [] }
         var queue = [w], found: [AXUIElement] = [], i = 0
         let until = Date().addingTimeInterval(2)
         while i < queue.count, i < 4000, Date() < until {
             let e = queue[i]
             i += 1
-            if wanted(e, string(e, kAXRoleAttribute)) { found.append(e) }
+            if wanted(e, string(e, kAXRoleAttribute)) { found.append(e); if first { break } }
             queue += get(e, kAXChildrenAttribute) as? [AXUIElement] ?? []
         }
         return found
+    }
+
+    static func isPicker(_ e: AXUIElement) -> Bool { string(e, kAXIdentifierAttribute) == "open-panel" }
+
+    /// The app's front window; not the "choose a file" window over it.
+    static func window(_ pid: pid_t) -> AXUIElement? {
+        let a = app(pid)
+        guard let w = element(a, kAXFocusedWindowAttribute) ?? element(a, kAXMainWindowAttribute) else { return nil }
+        if !isPicker(w) { return w }
+        if let p = element(w, kAXParentAttribute), string(p, kAXRoleAttribute) == kAXWindowRole { return p }
+        return (get(a, kAXWindowsAttribute) as? [AXUIElement] ?? []).first { !isPicker($0) }
+    }
+
+    static let fileName = try! NSRegularExpression(
+        pattern: "[^/\\\\:*?\"<>|\\n]{1,160}\\.(txt|md|csv|tsv|json|xml|html?|log|rtf|pdf|docx?|docm|xlsx?|xlsm|pptx?|pptm|odt|ods|odp|pages|numbers|key|epub|eml|zip|"
+            + "png|jpe?g|gif|webp|heic|tiff?|bmp|svg|mp3|m4a|wav|mp4|mov|py|js|ts|java|c|cpp|h|cs|go|rb|php|swift|sql|ya?ml|toml|ini|env|sh)\\b",
+        options: .caseInsensitive)
+    static let remove = try! NSRegularExpression(
+        pattern: "\\b(remove|delete|entfernen|supprimer|retirer|eliminar|quitar|rimuovi|verwijder|remover|usuń|kaldır)\\b|удалить|убрать|видалити|削除|移除|删除|삭제",
+        options: .caseInsensitive)
+
+    /// Files attached to the message that maskguard didn't make or let through: their names, or "a file".
+    static func attached(_ pid: pid_t, _ box: AXUIElement, known: Set<String>) -> [String] {
+        let high = window(pid).flatMap(Finder.frame)?.height ?? 900
+        var around = box, at = element(box, kAXParentAttribute)
+        for _ in 0..<9 {  // the frame around the message box, with the files in it
+            guard let x = at, let f = Finder.frame(x), f.height < high * 0.6, string(x, kAXRoleAttribute) != "AXWebArea" else { break }
+            around = x
+            at = element(x, kAXParentAttribute)
+        }
+        if CFEqual(around, box) { return [] }
+        var queue = [around], i = 0, names: [String] = [], removes = 0, fine = Set<String>()
+        while i < queue.count, i < 800 {
+            let e = queue[i]
+            i += 1
+            if CFEqual(e, box) { continue }  // a name the user writes about isn't a file
+            let role = string(e, kAXRoleAttribute)
+            let says = [value(e) ?? "", string(e, kAXDescriptionAttribute), string(e, kAXTitleAttribute)]
+            if role == kAXButtonRole, says.contains(where: { matches(remove, $0) }) { removes += 1 }
+            for s in says {
+                for m in fileName.matches(in: s, range: NSRange(s.startIndex..., in: s)) {
+                    let n = String(s[Range(m.range, in: s)!])
+                    if n.contains("(masked") { fine.insert(n) }  // a copy made by maskguard, here or in Finder
+                    else if let k = known.first(where: { n.contains($0) || $0.contains(n.trimmingCharacters(in: .whitespaces)) }) { fine.insert(k) }
+                    else if !names.contains(where: { $0.contains(n) || n.contains($0) }) { names.append(n.trimmingCharacters(in: .whitespaces)) }
+                }
+                // some apps leave the ending out
+                for k in known where !s.isEmpty && s.contains((k as NSString).deletingPathExtension) { fine.insert(k) }
+            }
+            queue += get(e, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        }
+        return names.isEmpty && removes > fine.count ? ["a file"] : names
     }
 
     /// The message box when something else has the focus: the lowest place to write in.
@@ -114,7 +167,7 @@ enum Screen {
             at = element(x, kAXParentAttribute)
         }
         if e != nil { return nil }
-        return search(pid) { $1 == "AXWebArea" }.compactMap(path).first
+        return search(pid, first: true) { $1 == "AXWebArea" && path(of: $0) != nil }.first.flatMap(path)
     }
 
     /// What is under the pointer: (role, everything that names it), up to the nearest button.  nil: the app didn't answer.
@@ -138,8 +191,7 @@ enum Screen {
     /// Is the system's "choose a file" window open in this app?
     static func choosingFile(_ pid: pid_t) -> Bool {
         guard let w = element(app(pid, wait: 0.25), kAXFocusedWindowAttribute) else { return false }
-        if string(w, kAXIdentifierAttribute) == "open-panel" { return true }
-        return (get(w, kAXChildrenAttribute) as? [AXUIElement] ?? []).contains { string($0, kAXIdentifierAttribute) == "open-panel" }
+        return isPicker(w) || (get(w, kAXChildrenAttribute) as? [AXUIElement] ?? []).contains(where: isPicker)
     }
 }
 
@@ -172,7 +224,23 @@ final class Gate {
 
     // files being dragged
     var dragCount = 0, dragState = 0  // 0 nothing, 1 asking, 2 ours (cancelled), 3 not ours
-    var dropped: CGEvent?
+    var dropped: CGEvent?, dragFrom = CGPoint.zero
+
+    // the app's "choose a file" window
+    var pickers: Timer?, looking = false
+    var freePass = Date.distantPast      // the user wants the app's own window, once
+    var passing = false
+
+    var known = Set<String>()            // files maskguard attached, or the user let through
+    var trail: [String] = []             // what happened, for the check report: kinds of events, never names or text
+
+    func note(_ s: String) {
+        DispatchQueue.main.async {
+            let t = DateFormatter()
+            t.dateFormat = "HH:mm:ss"
+            self.trail = self.trail.suffix(14) + [t.string(from: Date()) + " " + s]
+        }
+    }
 
     init(_ c: Controller) { controller = c }
 
@@ -187,6 +255,8 @@ final class Gate {
     func start() {
         timer?.invalidate()
         timer = nil
+        pickers?.invalidate()
+        pickers = on ? Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in self?.lookForPicker() } : nil
         if on { timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.keepGoing() } }
         keepGoing()
     }
@@ -223,6 +293,7 @@ final class Gate {
     }
 
     // replaced in the tests
+    lazy var watching: () -> Bool = { [unowned self] in self.active }
     var ownWindow: () -> Bool = { NSApp.keyWindow?.isVisible == true }  // the keys go to maskguard itself
     var post: (CGEvent) -> Void = { $0.post(tap: .cgSessionEventTap) }
     var front: () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication }
@@ -243,7 +314,9 @@ final class Gate {
         case .leftMouseDragged: return drag(e)
         case .leftMouseUp:
             if swallowUp { swallowUp = false; return false }
+            if dragState == 0, !drag(e) { return false }  // let go before the first look
             if dragState == 1 { dropped = e.copy(); return false }
+            if dragState == 2 { e.location = dragFrom; dragState = 0 }  // not over the AI app, should the drag still be alive
             return true
         default: return true
         }
@@ -290,11 +363,12 @@ final class Gate {
     func press(_ e: CGEvent) -> Bool {
         dragCount = NSPasteboard(name: .drag).changeCount
         dragState = 0
+        dragFrom = e.location
         guard let pid = owner(e), windowOwner(e) ?? pid == pid else { return true }
         let two = e.getIntegerValueField(.mouseEventClickState) >= 2
         let what = Screen.button(pid, at: e.location)
         let name = what?.1 ?? ""
-        let picker = (two || name.contains("OKButton")) && Screen.choosingFile(pid)
+        let picker = !passing && (two || name.contains("OKButton")) && Screen.choosingFile(pid)
         let sends = [kAXButtonRole, ""].contains(what?.0 ?? "") && Screen.matches(Screen.send, name)
         let attaches = [kAXButtonRole, kAXMenuItemRole].contains(what?.0 ?? "") && Screen.matches(Screen.attach, name)
         guard what == nil || picker || sends || attaches else { return true }
@@ -315,9 +389,12 @@ final class Gate {
     }
 
     func windowOwner(_ e: CGEvent) -> pid_t? {
-        let id = CGWindowID(truncatingIfNeeded: e.getIntegerValueField(.mouseEventWindowUnderMousePointer))
+        // the window that takes the click: not the one that shows the real values (reveal.swift), which lets clicks through
+        let id = CGWindowID(truncatingIfNeeded: e.getIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent))
         guard id != 0, let list = CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]] else { return nil }
-        return list.first?[kCGWindowOwnerPID as String] as? pid_t
+        let pid = list.first?[kCGWindowOwnerPID as String] as? pid_t
+        if pid == ProcessInfo.processInfo.processIdentifier, !controller.panel.isVisible { return nil }
+        return pid
     }
 
     // MARK: holding a press
@@ -340,6 +417,8 @@ final class Gate {
             }
             for e in self.typed { self.send(e) }
             self.drop()
+            // a name the user let through once is asked about again in the next message
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if !self.busy { self.known = self.known.filter { $0.contains("(masked") } } }
         }
     }
 
@@ -381,7 +460,7 @@ final class Gate {
         if inCode(pid) { letGo() } else { DispatchQueue.main.async(execute: go) }
     }
 
-    func checkText(_ pid: pid_t, clicked: Bool) {
+    func checkText(_ pid: pid_t, clicked: Bool, filesAsked: Bool = false) {
         var f = clicked ? Screen.composer(pid) : Screen.focus(pid)
         for _ in 0..<5 {
             guard case .unknown = f else { break }
@@ -390,16 +469,29 @@ final class Gate {
             f = clicked ? Screen.composer(pid) : Screen.focus(pid)
         }
         if !clicked, case .unknown = f {
-            if Screen.choosingFile(pid) { outsideCode(pid) { self.strike(kVK_Escape); self.chooseFiles(pid) }; return }
+            if Screen.choosingFile(pid) { if passing { letGo(); return }; outsideCode(pid) { self.strike(kVK_Escape); self.chooseFiles(pid) }; return }
             f = Screen.composer(pid)  // nothing has the focus: check the message box all the same
         }
         switch f {
-        case .elsewhere: letGo()
+        case .elsewhere: note("Enter outside the message box"); letGo()
         case .unknown:
             if inCode(pid) { letGo() } else { stop("maskguard can't find the message box in this app, so nothing was sent.") }
         case .box(let box, let text):
             let page = Screen.page(pid, around: box)
             if let p = page, Screen.matches(Screen.codeTab, p) || Screen.matches(Screen.account, p) { letGo(); return }
+            let files = filesAsked ? [] : Screen.attached(pid, box, known: known)
+            if !files.isEmpty {
+                note("held: \(files.count) unchecked file(s)")
+                DispatchQueue.main.async {
+                    let yes = self.ask("A file that maskguard hasn't checked", files.map { "✗ " + $0 }.joined(separator: "\n")
+                        + "\n\nThe app may have uploaded it already when it was attached. To mask it, remove it from the message and attach it again "
+                        + "with the app's attach button or ⌘V: maskguard then offers a masked copy.", ["Don't send", "Send it anyway"], warning: true) == 1
+                    guard yes else { self.drop(); self.back(to: pid) {}; return }
+                    self.known.formUnion(files.filter { $0 != "a file" })
+                    self.back(to: pid) { self.work.async { self.checkText(pid, clicked: clicked, filesAsked: true) } }
+                }
+                return
+            }
             if bare(text).isEmpty { letGo(); return }
             let r = Engine.ask("preview", text)
             guard r.ok, let masked = r.text else {
@@ -509,15 +601,64 @@ final class Gate {
 
     // MARK: files
 
+    /// Several times a second while an AI app is in front: has it opened its "choose a file" window?
+    func lookForPicker() {
+        guard watching(), !busy, !looking, let pid = front()?.processIdentifier, guarded(pid) else { return }
+        looking = true
+        work.async {
+            let there = Screen.choosingFile(pid)
+            if !there {
+                DispatchQueue.main.async { if self.passing { self.passing = false; self.freePass = .distantPast }; self.looking = false }
+                return
+            }
+            let code = self.inCode(pid)
+            DispatchQueue.main.async {
+                self.looking = false
+                if code || self.passing { return }
+                if Date() < self.freePass { self.passing = true; return }
+                if self.busy { return }
+                self.note("the app opened its file window")
+                self.busy = true
+                self.held = []
+                self.closePicker(pid, tries: 8)
+            }
+        }
+    }
+
+    func closePicker(_ pid: pid_t, tries: Int) {
+        strike(kVK_Escape)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            if !Screen.choosingFile(pid) { self.chooseFiles(pid); return }
+            if tries > 0 { self.closePicker(pid, tries: tries - 1); return }
+            self.note("the file window didn't close")
+            self.drop()
+            _ = self.ask("Please close the app's file window", "maskguard couldn't close it. A file chosen there isn't masked. Press ⌃⌥M, or attach the file again.", ["OK"], warning: true)
+        }
+    }
+
     func chooseFiles(_ pid: pid_t) {
+        let urls = choose()
+        if urls.isEmpty { drop(); back(to: pid) {}; return }
+        if urls.contains(where: { $0.hasDirectoryPath }) {
+            let own = ask("Folders can't be masked", "The AI could read every file in the folder as it is. Choose single files instead, "
+                          + "or use the app's own window without any check.", ["Cancel", "Use the app's window, unchecked"], warning: true) == 1
+            if own { freePass = Date().addingTimeInterval(60); told("Open the app's file window again: this time it stays.") }
+            drop()
+            back(to: pid) {}
+            return
+        }
+        attach(urls, pid)
+    }
+
+    var choose: () -> [URL] = {  // replaced in the tests
         NSApp.activate(ignoringOtherApps: true)
         let p = NSOpenPanel()
         p.allowsMultipleSelection = true
-        p.canChooseDirectories = false
+        p.canChooseDirectories = true
         p.message = "Choose files for the AI. maskguard attaches masked copies; your files don't change."
         p.prompt = "Mask"
         p.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        if p.runModal() == .OK { attach(p.urls, pid) } else { drop(); back(to: pid) {} }
+        return p.runModal() == .OK ? p.urls : []
     }
 
     /// Make masked copies, show what was hidden, and paste them into the app.
@@ -549,6 +690,8 @@ final class Gate {
                 }
                 if pressed == "Attach ✗ unmasked" { paths += bad.map { $0.1 } }
                 if pressed == "Cancel" || pressed == "Don't attach" { self.drop(); self.back(to: pid) {}; return }
+                self.known.formUnion(paths.map { $0.lastPathComponent })
+                self.note("\(paths.count) file(s) attached by maskguard")
                 self.paste(paths, pid)
             }
         }
@@ -602,23 +745,39 @@ final class Gate {
     func drag(_ e: CGEvent) -> Bool {
         guard dragState == 0, !busy else { return true }
         let pb = NSPasteboard(name: .drag)
-        guard pb.changeCount != dragCount, let pid = windowOwner(e), guarded(pid) else { return true }
+        guard pb.changeCount != dragCount, let pid = windowBelow(e.location), guarded(pid) else { return true }
         let files = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         if files.isEmpty { dragState = 3; return true }
+        note("files dragged over the app")
+        let up = e.type == .leftMouseUp
         dragState = 1
-        dropped = nil
+        dropped = up ? e.copy() : nil
         work.async {
             let code = self.inCode(pid)
             DispatchQueue.main.async {
                 self.dragState = code ? 3 : 2
                 if !code { self.strike(kVK_Escape) }  // the files fly back to where they came from
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                    if let up = self.dropped { self.dropped = nil; self.send(up) }
+                    if let up = self.dropped {
+                        self.dropped = nil
+                        if !code { up.location = self.dragFrom; self.dragState = 0 }
+                        self.send(up)
+                    }
                     if !code { self.attach(files, pid) }
                 }
             }
         }
-        return true
+        return !up
+    }
+
+    /// The app whose window is under a point, looking past the picture that follows the pointer while dragging.
+    func windowBelow(_ p: CGPoint) -> pid_t? {
+        for w in CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [] {
+            guard w[kCGWindowLayer as String] as? Int == 0, let b = w[kCGWindowBounds as String] as? NSDictionary,
+                  let r = CGRect(dictionaryRepresentation: b), r.contains(p) else { continue }
+            return w[kCGWindowOwnerPID as String] as? pid_t
+        }
+        return nil
     }
 
     // MARK: for finding faults
@@ -640,6 +799,9 @@ final class Gate {
             if Screen.matches(Screen.send, name) { sends += 1 } else if Screen.matches(Screen.attach, name) { attaches += 1 }
             return false
         }
+        if case .box(let e, _) = Screen.composer(pid) { lines.append("unchecked files seen: \(Screen.attached(pid, e, known: known).count)") }
+        lines.append("file window open: \(Screen.choosingFile(pid))")
+        lines += DispatchQueue.main.sync { trail }
         lines.append("buttons: \(buttons)  Send recognised: \(sends)  Attach recognised: \(attaches)")
         return lines.joined(separator: "\n")
     }

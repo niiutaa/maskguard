@@ -24,6 +24,7 @@ struct Answer: Decodable {
     var count: Int?
     var parts: [Part]?
     var unknown: Int?
+    var values: [String: String]?
     var error: String?
 }
 
@@ -551,8 +552,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let controller = Controller()
     lazy var clipboard = ClipboardGuard(controller)
     lazy var gate = Gate(controller)
+    let reveal = Reveal()
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let gateItem = NSMenuItem(title: "Check messages and files before they're sent", action: #selector(toggleGate), keyEquivalent: "")
+    let revealItem = NSMenuItem(title: "Show real values in replies (only to me)", action: #selector(toggleReveal), keyEquivalent: "")
     let reportItem = NSMenuItem(title: "Copy a check report", action: #selector(copyReport), keyEquivalent: "")
     let guardItem = NSMenuItem(title: "Mask copied text in AI apps", action: #selector(toggleGuard), keyEquivalent: "")
     let appItem = NSMenuItem(title: "", action: #selector(toggleApp), keyEquivalent: "")
@@ -568,7 +571,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         menu.addItem(withTitle: "Open maskguard   ⌃⌥M", action: #selector(openWindow), keyEquivalent: "")
         menu.addItem(.separator())
-        for i in [gateItem, guardItem, appItem, pasteItem, loginItem, reportItem] { menu.addItem(i) }
+        for i in [gateItem, revealItem, guardItem, appItem, pasteItem, loginItem, reportItem] { menu.addItem(i) }
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit maskguard", action: #selector(quit), keyEquivalent: "")
         for i in menu.items { i.target = self }
@@ -589,6 +592,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         gate.changed = { [weak self] in self?.shield() }
         registerHotKey()
         gate.start()
+        reveal.start()
         shield()
         if UserDefaults.standard.object(forKey: "gate") == nil { firstTime() } else if !gate.on { controller.open() } else { allowPaste() }
     }
@@ -656,9 +660,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ m: NSMenu) {
         gateItem.state = gate.on ? (gate.active ? .on : .mixed) : .off
+        revealItem.state = reveal.on ? (AXIsProcessTrusted() ? .on : .mixed) : .off
         guardItem.state = clipboard.on ? .on : .off
         let t = controller.target
-        appItem.isHidden = !(clipboard.on || gate.on) || t?.bundleIdentifier == nil
+        appItem.isHidden = !(clipboard.on || gate.on || reveal.on) || t?.bundleIdentifier == nil
         appItem.title = "    … in \(t?.localizedName ?? "this app")"
         appItem.state = ClipboardGuard.isAI(t) ? .on : .off
         pasteItem.state = AXIsProcessTrusted() ? .on : .off
@@ -671,10 +676,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if gate.on { allowPaste() }
         shield()
     }
+    @objc func toggleReveal() {
+        reveal.on.toggle()
+        if reveal.on { allowPaste() }
+    }
     @objc func copyReport() {
         guard let t = controller.target else { return }
         DispatchQueue.global().async {
-            let r = self.gate.report(t)
+            let r = self.gate.report(t) + "\n" + DispatchQueue.main.sync { self.reveal.report } + "\n" + self.reveal.finder.probe(t.processIdentifier)
             DispatchQueue.main.async { self.controller.put(r); self.tell("Copied. It holds no text of yours.") }
         }
     }
