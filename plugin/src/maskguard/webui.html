@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>maskguard review</title>
+<style>
+:root {
+  --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e2e1dc;
+  --mark: #ffe08a; --mark-ink: #4a3a00; --off: #e9e8e3; --accent: #2c5fd6; --danger: #b3261e; --ok: #1e7a3c;
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #161615; --panel: #1f1f1d; --ink: #ecebe6; --muted: #9d9c95; --line: #33332f;
+    --mark: #6b5310; --mark-ink: #fff3c4; --off: #2b2b28; --accent: #7aa2ff; --danger: #ff8a80; --ok: #6fd28f; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+header { display: flex; gap: 12px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 2; flex-wrap: wrap; }
+header h1 { font-size: 16px; margin: 0; }
+.pill { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--off); color: var(--muted); }
+main { max-width: 1200px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 340px; }
+@media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; }
+.seg { white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 13px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px; }
+.seg-label { font-size: 12px; color: var(--muted); margin: 6px 0 4px; }
+mark { background: var(--mark); color: var(--mark-ink); border-radius: 3px; padding: 0 1px; cursor: pointer; }
+mark.off { background: var(--off); color: var(--muted); text-decoration: line-through; }
+mark sup { font-size: 10px; margin-left: 2px; opacity: .8; }
+.masked { color: var(--muted); }
+.row { display: flex; gap: 6px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.row code { font-family: var(--mono); font-size: 12px; word-break: break-all; flex: 1 1 120px; }
+button { font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--ok); border-color: var(--ok); color: #fff; }
+button.danger { color: var(--danger); }
+button.small { font-size: 11px; padding: 2px 6px; }
+.actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+#selbar { position: fixed; display: none; gap: 6px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.15); z-index: 5; }
+#selbar input { width: 110px; font: inherit; font-size: 13px; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+#empty { color: var(--muted); padding: 40px 0; text-align: center; }
+pre.payload { max-height: 360px; overflow: auto; white-space: pre-wrap; word-break: break-all; font-family: var(--mono); font-size: 12px; background: var(--bg); padding: 10px; border-radius: 8px; }
+#msg { font-size: 13px; }
+#msg.err { color: var(--danger); }
+</style>
+</head>
+<body>
+<header>
+  <h1>maskguard review</h1>
+  <span class="pill" id="queue">connecting…</span>
+  <span class="pill" id="timer"></span>
+  <span id="msg"></span>
+</header>
+<div id="empty">Nothing is waiting for review. This page refreshes on its own.</div>
+<main id="main" hidden>
+  <div>
+    <section>
+      <h2>What you typed (click a highlight to toggle it, select text to mask it)</h2>
+      <div id="segs"></div>
+    </section>
+    <section style="margin-top:16px">
+      <h2>Exactly what will be sent for these parts</h2>
+      <div id="maskedsegs"></div>
+      <details id="fullwrap"><summary id="fullsum">Full request payload</summary><pre class="payload" id="full"></pre></details>
+      <div class="actions">
+        <button class="primary" id="approve" title="Ctrl/Cmd+Enter">Approve and send</button>
+        <button class="danger" id="reject">Reject</button>
+        <span class="pill" id="sha"></span>
+      </div>
+    </section>
+  </div>
+  <section>
+    <h2>Detected spans</h2>
+    <div id="spans"></div>
+  </section>
+</main>
+<div id="selbar"><input id="seltype" value="CUSTOM" aria-label="placeholder type"><button id="selmask">Mask selection</button><button id="selalways">Always mask</button></div>
+<script>
+"use strict";
+const params = new URLSearchParams(location.search);
+const TOKEN = params.get("token") || sessionStorage.getItem("mg_token") || "";
+try { sessionStorage.setItem("mg_token", TOKEN); } catch (e) {}
+history.replaceState(null, "", "/");  // keep the token out of the visible URL/history
+
+let view = null, lastEvents = -1, sel = null;
+const $ = (id) => document.getElementById(id);
+
+async function api(path, body) {
+  const r = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "X-Maskguard-Token": TOKEN, "X-Maskguard-UI": "1", "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const ct = r.headers.get("content-type") || "";
+  const data = ct.includes("json") && !path.endsWith("/payload") ? await r.json() : await r.text();
+  if (!r.ok && typeof data === "object") throw new Error(data.error || r.statusText);
+  return data;
+}
+function say(text, err) { const m = $("msg"); m.textContent = text || ""; m.className = err ? "err" : ""; }
+
+async function poll() {
+  try {
+    const s = (await api("/api/status")).data;
+    $("queue").textContent = s.pending.length ? `${s.pending.length} waiting` : "idle";
+    document.title = s.pending.length ? `(${s.pending.length}) maskguard review` : "maskguard review";
+    if (s.events !== lastEvents) { lastEvents = s.events; await load(s.pending); }
+    if (view && s.pending.length) {
+      const me = s.pending.find(p => p.id === view.id);
+      $("timer").textContent = me ? `auto-reject in ${Math.ceil(me.expires_in)}s` : "";
+    } else $("timer").textContent = "";
+  } catch (e) { say(e.message, true); }
+}
+
+async function load(pending) {
+  if (!pending.length) { view = null; $("main").hidden = true; $("empty").hidden = false; return; }
+  const id = view && pending.some(p => p.id === view.id) ? view.id : pending[0].id;
+  view = (await api(`/api/pending/${id}`)).data;
+  render();
+}
+
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+  }
+  for (const k of kids) e.append(k);
+  return e;
+}
+
+function render() {
+  $("main").hidden = false; $("empty").hidden = true;
+  const segs = $("segs"); segs.replaceChildren();
+  const ms = $("maskedsegs"); ms.replaceChildren();
+  for (const seg of view.segments) {
+    const spans = view.spans.filter(s => s.segment === seg.id);
+    const active = spans.filter(s => s.active);
+    const drawn = active.concat(spans.filter(s => !s.active && !active.some(a => a.start < s.end && s.start < a.end)))
+      .sort((a, b) => a.start - b.start);
+    const box = el("div", { class: "seg", "data-seg": seg.id });
+    let pos = 0;
+    const text = seg.text;
+    const piece = (from, to) => el("span", { "data-off": from }, text.slice(from, to));
+    for (const s of drawn) {
+      if (s.start < pos) continue;
+      box.append(piece(pos, s.start));
+      const m = el("mark", { class: s.active ? "" : "off", title: `#${s.n} ${s.type} (${s.source}) – click to ${s.active ? "unmask" : "mask again"}`,
+        onclick: () => toggle(s.n) });
+      m.append(el("span", { "data-off": s.start }, text.slice(s.start, s.end)), el("sup", {}, `${s.n}:${s.type}`));
+      box.append(m); pos = s.end;
+    }
+    box.append(piece(pos, text.length));
+    segs.append(el("div", { class: "seg-label" }, `segment ${seg.id} · ${seg.kind}`), box);
+    ms.append(el("div", { class: "seg-label" }, `segment ${seg.id}`), el("div", { class: "seg masked" }, seg.masked));
+  }
+  const list = $("spans"); list.replaceChildren();
+  if (!view.spans.length) list.append(el("div", { class: "seg-label" }, "No detections. Select text on the left to add a mask."));
+  for (const s of view.spans) {
+    list.append(el("div", { class: "row" },
+      el("span", { class: "pill" }, `#${s.n} ${s.type}`),
+      el("code", {}, s.text),
+      el("button", { class: "small", onclick: () => toggle(s.n) }, s.active ? "unmask" : "mask"),
+      el("button", { class: "small", title: "Always mask this term (saved to dictionary)", onclick: () => dict("add_term", s.text, s.type) }, "always"),
+      el("button", { class: "small", title: "Never mask this term (saved to allowlist)", onclick: () => dict("allow", s.text) }, "never")));
+  }
+  $("sha").textContent = `sha256 ${view.payload_sha256.slice(0, 12)}… · ${view.payload_bytes} bytes`;
+  $("fullsum").textContent = `Full request payload (${view.payload_bytes} bytes, exactly as it will be sent)`;
+  if ($("fullwrap").open) loadFull();
+}
+
+async function loadFull() { $("full").textContent = await api(`/api/pending/${view.id}/payload`); }
+$("fullwrap").addEventListener("toggle", () => { if ($("fullwrap").open && view) loadFull(); });
+
+async function act(path, body) {
+  try { const r = await api(path, body); if (r.data) { view = r.data; render(); } say(""); }
+  catch (e) { say(e.message, true); }
+  lastEvents = -1; poll();
+}
+const toggle = (n) => act(`/api/pending/${view.id}/toggle`, { n });
+const dict = (action, term, type) => act("/api/dictionary", { action, term, type: type || "CUSTOM" });
+$("approve").onclick = () => act(`/api/pending/${view.id}/approve`, { sha256: view.payload_sha256 }).then(() => say("sent"));
+$("reject").onclick = () => act(`/api/pending/${view.id}/reject`, {}).then(() => say("rejected; nothing was sent"));
+
+function offsetOf(node, off) {
+  let n = node.nodeType === 3 ? node.parentElement : node;
+  while (n && !n.hasAttribute("data-off")) n = n.parentElement;
+  return n ? Number(n.getAttribute("data-off")) + (node.nodeType === 3 ? off : 0) : null;
+}
+document.addEventListener("mouseup", (ev) => {
+  if ($("selbar").contains(ev.target)) return;
+  const s = window.getSelection();
+  const bar = $("selbar");
+  if (!s || s.isCollapsed || !view) { bar.style.display = "none"; sel = null; return; }
+  const segA = s.anchorNode.parentElement && s.anchorNode.parentElement.closest("[data-seg]");
+  const segB = s.focusNode.parentElement && s.focusNode.parentElement.closest("[data-seg]");
+  if (!segA || segA !== segB) { bar.style.display = "none"; return; }
+  let a = offsetOf(s.anchorNode, s.anchorOffset), b = offsetOf(s.focusNode, s.focusOffset);
+  if (a === null || b === null || a === b) return;
+  if (a > b) [a, b] = [b, a];
+  const seg = view.segments.find(x => x.id === Number(segA.dataset.seg));
+  sel = { segment: seg.id, start: a, end: b, text: seg.text.slice(a, b) };
+  const r = s.getRangeAt(0).getBoundingClientRect();
+  bar.style.left = Math.min(r.left, innerWidth - 360) + "px"; bar.style.top = (r.bottom + 6) + "px"; bar.style.display = "flex";
+});
+$("selmask").onclick = () => { if (sel) act(`/api/pending/${view.id}/mask`, { ...sel, type: $("seltype").value }); $("selbar").style.display = "none"; };
+$("selalways").onclick = () => { if (sel) dict("add_term", sel.text, $("seltype").value); $("selbar").style.display = "none"; };
+
+document.addEventListener("keydown", (ev) => {
+  if (!view || ev.target.tagName === "INPUT") return;
+  if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter") { ev.preventDefault(); $("approve").click(); }
+});
+poll(); setInterval(poll, 1000);
+</script>
+</body>
+</html>

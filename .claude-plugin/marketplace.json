@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "maskguard",
-      "source": "./",
+      "source": "./plugin",
       "description": "Masks personal data and secrets before Claude sees them, in the Code tab and Claude Code, and restores real values in replies and edits."
     },
     {

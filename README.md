@@ -190,6 +190,8 @@ python3.11 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 claude --plugin-dir .            # load this checkout as a plugin
 ```
 
+People install the plugin from `plugin/`, a copy without the other editions. After a change, run `python3 tools/build_plugin.py`; a test fails if the copy is out of date.
+
 ## Example prompts
 
 In the Code tab, with maskguard installed:
