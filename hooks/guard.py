@@ -45,7 +45,7 @@ ROOT = Path(__file__).resolve().parent.parent
 HOME = Path(os.environ.get("MASKGUARD_HOME", "~/.maskguard")).expanduser()
 PROXY_COMMANDS = {"setup", "start", "stop", "review", "mask", "unmask", "send", "reject", "open"}
 INAPP_COMMANDS = {"status", "preview", "vault", "add-term", "allow", "pad", "help", "forget", "mask-file",
-                   "restore-file"}
+                   "restore-file", "business"}
 COMMANDS = PROXY_COMMANDS | INAPP_COMMANDS
 MAX_REASON = 20000
 CWD = None  # the session's folder, from the hook event
@@ -59,6 +59,24 @@ SESSION_CONTEXT = (
     "the user reads your reply. Never guess or reconstruct the hidden values, and don't remark on the "
     "placeholders unless the user asks."
 )
+
+
+# Tools whose input is read by Claude itself (a helper agent shares this session's values, so it can use the placeholders).
+# Another session has its own hooks: a message to it gets the real values, which are masked there again.
+TO_CLAUDE = {"Agent", "Task", "Workflow", "SubagentHandback", "Skill", "ScheduleWakeup", "CronCreate"}
+
+
+def business_mark(sid: str) -> Path:
+    """Exists once business mode has been used in a session.  The hooks tell the local process, which then refuses to pass
+    anything on if it has lost that session's secret number: the amounts would go out as they are."""
+    return HOME / "business" / hashlib.sha256(sid.encode()).hexdigest()[:16]
+
+
+def business_note() -> str:
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))
+    from maskguard.figures import NOTE
+    return NOTE
 
 
 def emit(obj: dict) -> None:
@@ -149,6 +167,8 @@ class Unavailable(Exception):
 
 
 def _call(req: dict, timeout: float) -> dict:
+    if req.get("session") and business_mark(req["session"]).exists():
+        req = {**req, "business": True}
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
         c.settimeout(timeout)
         c.connect(str(socket_path()))
@@ -161,7 +181,8 @@ def _call(req: dict, timeout: float) -> dict:
             buf += chunk
     resp = json.loads(buf)
     if not resp.get("ok"):
-        raise Unavailable(resp.get("error", "error"))
+        raise Unavailable("the secret number of business mode is lost, so amounts can't be disguised or turned back here; "
+                          "start a new session" if resp.get("error") == "BusinessLost" else resp.get("error", "error"))
     return resp
 
 
@@ -440,6 +461,7 @@ def inapp_command(cmd: str, rest: str, args: list[str], sid: str) -> str:
                 "  /maskguard:add-term <text> [--type T]   always mask this text\n"
                 "  /maskguard:allow <text>        never mask this text\n"
                 "  /maskguard:forget [--all]      delete this session's (or every session's) stored values\n"
+                "  /maskguard:business on|off     disguise money amounts, so that Claude can still analyse them\n"
                 "  /maskguard:mask-file <file>    make a masked copy to attach in Claude chat\n"
                 "  /maskguard:restore-file <file> put real values back into a file from Claude chat\n"
                 "  /maskguard:pad                 open the mask pad for Claude chat")
@@ -449,6 +471,25 @@ def inapp_command(cmd: str, rest: str, args: list[str], sid: str) -> str:
                      else f"Open the mask pad: {PAD_URL}")
             return f"{first}\nType or paste your text there, click Copy masked text, and paste that into chat."
         return f"The mask pad is the file {ROOT / 'pad' / 'maskpad.html'}: open it in your browser, or see the README."
+    if cmd == "business":
+        want = {"on": True, "off": False}.get(" ".join(args).lower()) if args else None
+        if args and want is None:
+            return "usage: /maskguard:business on   or   /maskguard:business off"
+        r = call({"op": "business", "session": sid, "on": want})
+        if want:
+            mark = business_mark(sid)
+            mark.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            mark.touch(mode=0o600)
+        if r["on"]:
+            return ("Business mode is on in this session.\n"
+                    "Money amounts in your messages and files reach Claude multiplied by a secret number, and the company's name in a "
+                    "report's title is hidden. You see the real amounts in the reply, underlined.\n"
+                    f"Amounts disguised so far: {r['figures']}\n"
+                    "Claude still sees percentages, counts and the rest of the text, and anyone who knows one real amount can work out "
+                    "the others. Check important figures against your file.")
+        return ("Business mode is off in this session: Claude sees money amounts as they are."
+                + (" The ones already disguised are still turned back in replies. For another report, start a new session, or Claude "
+                   "could compare the two." if r["used"] else " Turn it on with /maskguard:business on, before you share a report."))
     if cmd == "preview":
         if not rest.strip():
             return "usage: /maskguard:preview <text>"
@@ -460,10 +501,12 @@ def inapp_command(cmd: str, rest: str, args: list[str], sid: str) -> str:
         r = call({"op": "status", "session": sid})
         s = r.get("this_session") or {}
         vault = s.get("vault") or {}
+        b = call({"op": "business", "session": sid})
         return "\n".join([
             "maskguard: in-app mode ✓ (masking runs on this computer, in this session)",
             f"this session: {sum(vault.values())} private value(s) hidden from Claude "
             f"{'(' + ', '.join(f'{k} {v}' for k, v in vault.items()) + ')' if vault else ''}".rstrip(),
+            *([f"business mode: {'on' if b['on'] else 'off'}, {b['figures']} money amount(s) disguised"] if b["used"] else []),
             f"prompts stopped and masked: {s.get('prompts_blocked', 0)}   tool outputs masked: "
             f"{s.get('tool_outputs_masked', 0)}   tool inputs restored: {s.get('tool_inputs_restored', 0)}",
             ("values kept in: your macOS Keychain (encrypted), deleted "
@@ -482,6 +525,8 @@ def inapp_command(cmd: str, rest: str, args: list[str], sid: str) -> str:
         return "\n".join(i["placeholder"] for i in items) + "\n(add --reveal to see the values; shown only to you)"
     if cmd == "forget":
         r = call({"op": "forget", "session": sid, "all": "--all" in args})
+        for m in (business_mark(sid).parent.glob("*") if "--all" in args else [business_mark(sid)]):
+            m.unlink(missing_ok=True)
         return ("Deleted the stored values of every session." if "--all" in args else
                 "Deleted this session's stored values. Placeholders already in the conversation can no longer be "
                 "turned back into real values.")
@@ -599,6 +644,8 @@ def main() -> None:
                                                  f"sent ({e}). Try again; /maskguard:status shows what's wrong.",
                   "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "suppressOriginalPrompt": True}})
         if not r["items"] and not files:
+            if business_mark(sid).exists() and call({"op": "business", "session": sid})["used"]:
+                emit({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": business_note()}})
             sys.exit(0)
         masked = without_app_text(r["masked"])  # after masking, so everything that arrived was checked
         copied = copy_to_clipboard(masked)
@@ -638,7 +685,11 @@ def main() -> None:
         tool_input = data.get("tool_input")
         read_path = tool_input.get("file_path") if (data.get("tool_name") == "Read"
                                                     and isinstance(tool_input, dict)) else None
-        has_ph = "<<" in json.dumps(tool_input, ensure_ascii=False)
+        raw = json.dumps(tool_input, ensure_ascii=False)
+        has_ph = "<<" in raw or "¤" in raw or business_mark(sid).exists()
+        if data.get("tool_name") in TO_CLAUDE or (data.get("tool_name") == "SendMessage" and not str(
+                (tool_input or {}).get("to", "")).startswith("local_")):
+            sys.exit(0)  # the text goes to Claude again: its placeholders stay
         if not has_ph and not isinstance(read_path, str):
             sys.exit(0)
         if not has_ph:
@@ -647,7 +698,8 @@ def main() -> None:
                 emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": doc}})
             sys.exit(0)
         try:
-            r = call({"op": "unmask_obj", "session": sid, "obj": tool_input})
+            r = call({"op": "unmask_obj", "session": sid, "obj": tool_input,
+                      "tool": data.get("tool_name"), "call": data.get("tool_use_id")})
         except (Unavailable, OSError, ValueError) as e:
             emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                          "permissionDecisionReason": f"maskguard could not restore the real "
@@ -657,8 +709,14 @@ def main() -> None:
                 "hookEventName": "PreToolUse", "permissionDecision": "deny",
                 "permissionDecisionReason": "maskguard doesn't know the real value for " + ", ".join(r["unknown"])
                 + " (its memory was reset, e.g. after a restart). Ask the user to provide the value again."}})
-        if r["changed"]:
-            obj = document_input(r["obj"], sid) if isinstance(read_path, str) else None
+        if r.get("disguised"):
+            emit({"hookSpecificOutput": {
+                "hookEventName": "PreToolUse", "permissionDecision": "deny",
+                "permissionDecisionReason": "maskguard business mode: this command saves a file with disguised amounts, so the user's "
+                                            "file would contain wrong numbers. Write each amount with ¤ in front (¤14.602, also in "
+                                            "code): the real ones are then saved."}})
+        obj = document_input(r["obj"], sid) if isinstance(read_path, str) else None
+        if r["changed"] or obj:
             emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": obj or r["obj"]}})
         sys.exit(0)
 
@@ -667,16 +725,19 @@ def main() -> None:
         if resp is None:
             sys.exit(0)
         try:
-            r = call({"op": "mask_obj", "session": sid, "obj": resp})
+            r = call({"op": "mask_obj", "session": sid, "obj": resp, "tool": data.get("tool_name"),
+                      "input": data.get("tool_input"), "call": data.get("tool_use_id")})
         except Exception:
             emit({"hookSpecificOutput": {"hookEventName": "PostToolUse", "updatedToolOutput": withhold(resp)}})
         if r["count"]:
-            emit({"hookSpecificOutput": {"hookEventName": "PostToolUse", "updatedToolOutput": r["obj"]}})
+            emit({"hookSpecificOutput": {"hookEventName": "PostToolUse", "updatedToolOutput": r["obj"],
+                                         **({"additionalContext": business_note()} if r.get("business") and "¤" in json.dumps(
+                                             r["obj"], ensure_ascii=False) else {})}})
         sys.exit(0)
 
     if event == "MessageDisplay":
         delta = data.get("delta") or ""
-        if "<<" not in delta and "```" not in delta and "~~~" not in delta:
+        if not any(x in delta for x in ("<<", "```", "~~~", "¤")) and not business_mark(sid).exists():
             sys.exit(0)  # nothing to reveal, and no code fence to keep track of
         try:
             r = call({"op": "reveal", "session": sid, "text": delta, "message": str(data.get("message_id", "")),

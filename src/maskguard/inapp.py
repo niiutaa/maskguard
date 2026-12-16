@@ -13,6 +13,7 @@ Run: python -m maskguard.inapp   (the hooks start it on demand)
 from __future__ import annotations
 
 import base64
+import bisect
 import json
 import os
 import re
@@ -25,8 +26,10 @@ from pathlib import Path
 
 from . import config as config_mod
 from . import keychain_store
+from . import figures as fig
 from . import placeholder as ph
-from .detectors import Engine
+from .detectors import ORDER, Engine
+from .detectors.base import Span, resolve
 from .filemask import CHAT_SESSION, FILES_SESSION
 from .vault import CHAT_FIRST, FILES_FIRST, Vault
 
@@ -73,6 +76,10 @@ class Session:
                       "values_masked": 0}
 
 
+class BusinessLost(Exception):
+    """Business mode was used in this session, but its secret number is gone."""
+
+
 class State:
     def __init__(self) -> None:
         self.lock = threading.RLock()
@@ -82,6 +89,7 @@ class State:
         self.last_request = time.time()
         self.store_error = ""
         self.fences: dict[tuple[str, str], str] = {}
+        self.real_calls: set[str] = set()  # commands that were given real amounts
         self.reload()
         self.store = (keychain_store.Store(config_mod.home())
                       if self.cfg.vault_keychain and keychain_store.available() else None)
@@ -104,8 +112,8 @@ class State:
     def all_saved(self) -> bool:
         """True when nothing would be lost if this process stopped now."""
         with self.lock:
-            return all(s.vault.version == s.saved_version or not len(s.vault) for s in self.sessions.values()) and (
-                self.store is not None or not any(len(s.vault) for s in self.sessions.values()))
+            return all(s.vault.version == s.saved_version or not (len(s.vault) or s.vault.figures) for s in self.sessions.values()) and (
+                self.store is not None or not any(len(s.vault) or s.vault.figures for s in self.sessions.values()))
 
     def purge_old(self) -> None:
         if self.store is None:
@@ -162,12 +170,45 @@ class State:
         # personal data, and the user re-sends prompts that contain them).
         return [sp for sp in s.engine.detect(text, kind=kind) if sp.source != "literal"]
 
-    def mask_text(self, s: Session, text: str, kind: str, vault: Vault | None = None):
+    def business_spans(self, spans: list[Span], text: str, figures: fig.Figures, how: dict) -> list[Span]:
+        """Adds the company's name and the money amounts.  An amount inside a hidden value stays hidden with it."""
+        if not how.get("code"):
+            for n in fig.company_names(text):
+                figures.names.setdefault(n)
+            spans = resolve(spans + [Span(a, b, "ORGANIZATION", "business") for a, b in fig.name_spans(list(figures.names), text)]
+                            + [Span(*m.span(), "AMOUNT", "business") for m in fig.WORDS_RE.finditer(text)], {**ORDER, "business": 99})
+        spans.sort(key=lambda sp: sp.start)
+        starts, dropped, amounts = [sp.start for sp in spans], set(), []
+        for a, b, label in figures.find(text, how.get("code", False), how.get("every", False)):
+            i, over = bisect.bisect_left(starts, b) - 1, []
+            while i >= 0 and spans[i].end > a:
+                over.append(spans[i])
+                i -= 1
+            # a salary is hidden, but "operating income" is the company's
+            if over and not (all(sp.type in ("SALARY", "AMOUNT") for sp in over)
+                             and fig.COMPANY.search(label) and not fig.PERSONAL.search(label)):
+                continue
+            dropped.update(sp.start for sp in over)
+            amounts.append(Span(a, b, fig.MARK, "business"))
+        return sorted([sp for sp in spans if sp.start not in dropped] + amounts, key=lambda sp: sp.start)
+
+    def mask_text(self, s: Session, text: str, kind: str, vault: Vault | None = None, how: dict | None = None):
         vault = vault or s.vault
         spans = self.spans(s, text, kind)
+        if vault.figures is not None and vault.figures.on and (how is None or not how.get("public")):
+            spans = self.business_spans(spans, text, vault.figures, how or {})
         out, last, items = [], 0, []
         for sp in spans:
             value = text[sp.start:sp.end]
+            if sp.type == fig.MARK:
+                at = max(last, vault.figures.start(text, sp.start))
+                n = len(vault.figures.issued)
+                shown = text[at:sp.start] + vault.figures.disguise(value)
+                vault.version += len(vault.figures.issued) != n
+                out += [text[last:at], fig.MARK, shown]
+                last = sp.end
+                items.append({"value": text[at:sp.end], "placeholder": fig.MARK + shown, "type": "FIGURE"})
+                continue
             p = vault.placeholder_for(value, sp.type)
             out.append(text[last:sp.start])
             out.append(p)
@@ -176,14 +217,14 @@ class State:
         out.append(text[last:])
         return "".join(out), items
 
-    def mask_obj(self, s: Session, obj, kind: str = "tool_result"):
+    def mask_obj(self, s: Session, obj, kind: str = "tool_result", how: dict | None = None):
         """Mask every string leaf (not dict keys).  Returns (obj, count)."""
         count = 0
 
         def walk(o):
             nonlocal count
             if isinstance(o, str):
-                masked, items = self.mask_text(s, o, kind)
+                masked, items = self.mask_text(s, o, kind, how=how)
                 count += len(items)
                 return masked
             if isinstance(o, list):
@@ -212,6 +253,18 @@ class State:
 
         walk(obj)
         return sorted(found)
+
+    @staticmethod
+    def how(req: dict) -> dict:
+        """What kind of text a tool returned, for business mode."""
+        tool, given = req.get("tool") or "", req.get("input") or {}
+        if not isinstance(given, dict):
+            return {}
+        if tool in ("WebSearch", "WebFetch"):
+            return {"public": True}  # amounts from the web are not the user's
+        command = str(given.get("command") or "")
+        return {"code": bool(fig.CODE_EXT.search(str(given.get("file_path") or given.get("path") or ""))),
+                "every": bool(command and fig.RUNS.search(command) and fig.DATA_FILE.search(command))}
 
     # -- requests ----------------------------------------------------------
     def handle(self, req: dict) -> dict:
@@ -252,6 +305,18 @@ class State:
                 self.reload()
                 return {"ok": True}
             s = self.session(req.get("session", ""))
+            if req.get("business") and s.vault.figures is None:
+                raise BusinessLost
+            if op == "business":
+                if req.get("on") is not None:
+                    if req["on"] and s.vault.figures is None:
+                        s.vault.figures = fig.Figures()
+                    if s.vault.figures is not None:
+                        s.vault.figures.on = bool(req["on"])
+                        s.vault.version += 1
+                        self.persist(req.get("session", ""), s)
+                f = s.vault.figures
+                return {"ok": True, "on": bool(f and f.on), "used": f is not None, "figures": len(f.issued) if f else 0}
             if op == "mask_prompt":
                 masked, items = self.mask_text(s, req["text"], "user_text")
                 if items:
@@ -263,24 +328,44 @@ class State:
                 masked, items = self.mask_text(s, req["text"], "user_text", vault=s.vault.clone())
                 return {"ok": True, "masked": masked, "items": items}
             if op == "mask_obj":
-                obj, n = self.mask_obj(s, req["obj"])
+                how = self.how(req)
+                if req.get("call") in self.real_calls:
+                    self.real_calls.discard(req["call"])
+                    how["every"] = True
+                obj, n = self.mask_obj(s, req["obj"], how=how)
                 if n:
                     s.stats["tool_outputs_masked"] += 1
                     s.stats["values_masked"] += n
                     self.persist(req.get("session", ""), s)
-                return {"ok": True, "obj": obj, "count": n}
+                f = s.vault.figures
+                return {"ok": True, "obj": obj, "count": n, "business": bool(f and f.on)}
             if op == "unmask_obj":
                 unknown = self.unknown_placeholders(s, req["obj"])
-                obj = s.vault.unmask_obj(req["obj"])
+                f, tool, disguised = s.vault.figures, req.get("tool"), False
+                given = req["obj"]
+                if f is not None:
+                    raw = json.dumps(given, ensure_ascii=False)
+                    if tool != "Bash":
+                        given = walk_strings(given, lambda t: f.restore(t, bare=True))  # a file or a page gets real amounts
+                    elif fig.MARK in raw:
+                        self.real_calls = set(list(self.real_calls)[-500:]) | {str(req.get("call"))}
+                    if tool == "Bash" and isinstance(given, dict):
+                        command = str(given.get("command") or "")
+                        disguised = bool(fig.WRITES.search(re.sub(r"\d?>&\d|[&\d]?>\s*/dev/null", "", command)) and f.has_bare(command))
+                obj = s.vault.unmask_obj(given)
                 changed = obj != req["obj"]
                 if changed:
                     s.stats["tool_inputs_restored"] += 1
-                return {"ok": True, "obj": obj, "changed": changed, "unknown": unknown}
+                return {"ok": True, "obj": obj, "changed": changed, "unknown": unknown, "disguised": disguised}
             if op == "reveal":
                 key = (req.get("session", ""), req.get("message", ""))
-                text, fence = reveal(s.vault, req["text"], self.fences.pop(key, None), req.get("style", "bold"))
-                if fence and not req.get("final"):
-                    self.fences[key] = fence
+                text, notes = req["text"], self.fences.pop(key, None)
+                fence, table = notes if notes else (None, None)
+                if s.vault.figures is not None:
+                    text, table = reveal_figures(s.vault.figures, text, table, bool(fence), bool(req.get("final")))
+                text, fence = reveal(s.vault, text, fence, req.get("style", "bold"))
+                if (fence or table) and not req.get("final"):
+                    self.fences[key] = (fence, table)
                 if len(self.fences) > 1000:
                     self.fences.clear()
                 return {"ok": True, "text": text, "changed": text != req["text"]}
@@ -290,6 +375,51 @@ class State:
             if op == "vault":
                 return {"ok": True, "items": [{"placeholder": p, "value": v} for p, v in s.vault.items()]}
             return {"ok": False, "error": f"unknown op {op!r}"}
+
+
+def walk_strings(o, fn):
+    if isinstance(o, str):
+        return fn(o)
+    if isinstance(o, list):
+        return [walk_strings(x, fn) for x in o]
+    if isinstance(o, dict):
+        return {k: walk_strings(v, fn) for k, v in o.items()}
+    return o
+
+
+CELL_NUM_RE = re.compile(rf"(?<![\w.,{fig.MARK}])(?:{fig.SYM}[ ]?)?[-−(]?{fig.NUM}(?![\w]*[A-Za-z]{{3}}|[.,]?\d){fig.NOT_PCT}")
+MARK_ALONE = re.compile(rf"{fig.MARK}(?!{fig._SP}?{fig.SYM}?{fig._SP}?[-−(]?\d)")
+UNSURE = ("\n\n⚠️ maskguard: this reply may contain amounts that were not turned back into real ones. "
+          "Check its figures against your file before you use them.\n")
+
+
+def reveal_figures(f: fig.Figures, text: str, state: dict | None, in_code: bool, final: bool) -> tuple[str, dict]:
+    """Amounts marked ¤ become placeholders for reveal().  Where Claude marked only a table's heading, the column's
+    amounts are converted too; a mark that belongs to no amount gets a warning under the reply."""
+    st = state or {"cols": None, "unsure": False}
+    out = []
+    for line in text.splitlines(keepends=True):
+        bar = line.lstrip().startswith("|")
+        if not bar:
+            st["cols"] = None
+        elif st["cols"] is None:
+            cells = line.split("|")
+            st["cols"] = [i for i, c in enumerate(cells) if MARK_ALONE.search(c)]
+            line = "|".join(MARK_ALONE.sub("", c) if i in st["cols"] else c for i, c in enumerate(cells))
+        elif st["cols"]:
+            cells = line.split("|")
+            for i in st["cols"]:
+                if i < len(cells) and fig.MARK not in cells[i]:
+                    cells[i] = CELL_NUM_RE.sub(lambda m: fig.MARK + m.group(), cells[i])
+            line = "|".join(cells)
+        line = f.mark_bare(line)
+        if MARK_ALONE.search(line):
+            st["unsure"] = True
+        out.append(f.as_placeholders(line))
+    joined = "".join(out)
+    if final and st["unsure"] and f.issued:
+        joined += UNSURE
+    return joined, st
 
 
 class Handler(socketserver.StreamRequestHandler):

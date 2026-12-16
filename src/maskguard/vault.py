@@ -40,6 +40,7 @@ class Vault:
         self.unknown_hits = 0  # model emitted a placeholder we never minted
         self._known_re: re.Pattern | None = None
         self._known_ver = -1
+        self.figures = None  # business mode: figures.Figures
 
     # -- minting -----------------------------------------------------------
     def placeholder_for(self, value: str, type_: str) -> str:
@@ -59,7 +60,8 @@ class Vault:
             return p
 
     def lookup(self, placeholder: str) -> str | None:
-        return self._by_ph.get(placeholder)
+        v = self._by_ph.get(placeholder)
+        return self.figures.shown(placeholder) if v is None and self.figures else v
 
     def type_of(self, value: str) -> str | None:
         p = self._by_value.get(value)
@@ -101,12 +103,14 @@ class Vault:
 
     # -- unmasking ---------------------------------------------------------
     def unmask(self, text: str, json_escape: bool = False) -> str:
+        if self.figures is not None:
+            text = self.figures.restore(text)
         if "<" not in text:
             return text
 
         def repl(m: re.Match) -> str:
             canon = ph.canonical(m)
-            v = self._by_ph.get(canon)
+            v = self.lookup(canon)
             if v is None:
                 self.unknown_hits += 1
                 return m.group(0)
@@ -130,11 +134,15 @@ class Vault:
         """Throwaway copy for dry runs (/preview) so they mint nothing."""
         v = Vault(self._first)
         v._by_value, v._by_ph, v._counters = dict(self._by_value), dict(self._by_ph), Counter(self._counters)
+        v.figures = self.figures.clone() if self.figures else None
         return v
 
     # -- persistence -------------------------------------------------------
     def to_json(self) -> bytes:
-        return json.dumps({"map": self._by_ph, "counters": dict(self._counters)}).encode()
+        d = {"map": self._by_ph, "counters": dict(self._counters)}
+        if self.figures is not None:
+            d["figures"] = self.figures.to_json()
+        return json.dumps(d).encode()
 
     def load_json(self, data: bytes) -> None:
         d = json.loads(data)
@@ -143,6 +151,9 @@ class Vault:
                 self._by_ph[p] = v
                 self._by_value[v] = p
             self._counters.update(d.get("counters", {}))
+            if "figures" in d:
+                from .figures import Figures
+                self.figures = Figures.from_json(d["figures"])
             self.version += 1
 
 

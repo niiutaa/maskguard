@@ -112,7 +112,7 @@ def test_desktop_app_gets_explanation(home):
 def test_command_fallbacks_never_echo_arguments():
     cmds = Path(__file__).resolve().parent.parent / "commands"
     files = list(cmds.glob("*.md"))
-    assert len(files) == 18
+    assert len(files) == 19
     for f in files:
         assert "$ARGUMENTS" not in f.read_text() and "!`" not in f.read_text(), f.name
 

@@ -70,8 +70,21 @@ Paste and send. Claude works with the placeholders; its reply shows the real val
 | `/maskguard:mask-file <file>` | Make a masked copy of a file, to attach in chat |
 | `/maskguard:restore-file <file>` | Put real values back into a file from chat |
 | `/maskguard:pad` | Open the mask pad in your browser, for Chat |
+| `/maskguard:business on` / `off` | Disguise money amounts in this session, so that Claude can still analyse a report |
 
 Settings live in `~/.maskguard/config.toml` (created by you, optional): `copy_masked_prompt = false` stops the clipboard copy, `hook_mode = "off"` turns maskguard off without uninstalling.
+
+## Business mode: reports with money figures
+
+By default maskguard leaves business figures alone. Before you share a report you'd rather not show openly, type `/maskguard:business on`. In that session:
+
+- Every money amount reaches Claude multiplied by one secret number, marked with ¤ ($8.42M might become ¤$14.602M). Sums, differences, growth and margins stay right, so Claude can still analyse the report. In the reply you see the real amounts, underlined, also the ones Claude worked out itself.
+- The company's name in the report's title is hidden. Add other names with `/maskguard:add-term`.
+- Program code and web pages are left as they are. Salaries stay fully hidden.
+
+**It is a disguise, not secrecy.** Percentages, counts and the text stay visible, anyone who knows one real amount can work out the rest, and an amount with no currency sign or money word near it can be missed. Claude can't judge how big the amounts are. Check important figures against your file: if Claude forgets the mark, an amount may stay disguised; maskguard warns you where it can tell. For something truly secret, don't share it at all.
+
+`/maskguard:business off` stops it. Use a new session for a report you don't want disguised. Not available in Chat, the mask pad or masked copies of files.
 
 ## Claude chat: masking on your Mac
 
