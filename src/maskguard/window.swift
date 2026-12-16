@@ -4,6 +4,8 @@
 // Enter masks the text once more, puts only the masked text on the clipboard and pastes it into that app.  If masking
 // fails, nothing is copied or pasted.  A copied reply with placeholders opens with its real values.
 //
+// With the user's permission it also checks messages and files on their way into AI apps: see gate.swift.
+//
 // The clipboard guard (off by default) swaps copied text for its masked version while an AI app is in front.
 //
 // The rules and the values live in maskguard's Python program: this app runs `python -m maskguard.menu window` and
@@ -41,12 +43,22 @@ enum Engine {
         ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".maskguard")
 
     static func ask(_ op: String, _ text: String) -> Answer {
-        let failed = Answer(ok: false, error: "the local maskguard process didn't answer")
+        run(["op": op, "text": text], wait: 25) ?? Answer(ok: false, error: gone)
+    }
+
+    static func files(_ paths: [String]) -> FileAnswer {
+        run(["op": "files", "paths": paths], wait: 180) ?? FileAnswer(ok: false, error: gone)
+    }
+
+    static var gone: String {
+        FileManager.default.fileExists(atPath: home.appendingPathComponent("window.json").path)
+            ? "the local maskguard process didn't answer" : "maskguard isn't set up on this Mac any more. Run its install command again"
+    }
+
+    static func run<T: Decodable>(_ asked: [String: Any], wait: Double) -> T? {
         guard let data = try? Data(contentsOf: home.appendingPathComponent("window.json")),
               let setup = try? JSONDecoder().decode(Setup.self, from: data),
-              let question = try? JSONEncoder().encode(["op": op, "text": text]) else {
-            return Answer(ok: false, error: "maskguard isn't set up on this Mac any more. Run its install command again")
-        }
+              let question = try? JSONSerialization.data(withJSONObject: asked) else { return nil }
         let p = Process(), input = Pipe(), output = Pipe()
         p.executableURL = URL(fileURLWithPath: setup.python)
         p.arguments = ["-m", "maskguard.menu", "window"]
@@ -58,9 +70,9 @@ enum Engine {
         p.standardInput = input
         p.standardOutput = output
         p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return failed }
+        do { try p.run() } catch { return nil }
         let stop = DispatchWorkItem { if p.isRunning { p.terminate() } }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 25, execute: stop)
+        DispatchQueue.global().asyncAfter(deadline: .now() + wait, execute: stop)
         DispatchQueue.global().async {
             try? input.fileHandleForWriting.write(contentsOf: question)
             try? input.fileHandleForWriting.close()
@@ -68,7 +80,7 @@ enum Engine {
         let out = output.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         stop.cancel()
-        return (try? JSONDecoder().decode(Answer.self, from: out)) ?? failed
+        return try? JSONDecoder().decode(T.self, from: out)
     }
 }
 
@@ -84,6 +96,9 @@ func privateValues(_ n: Int) -> String { "\(n) private value\(n == 1 ? "" : "s")
 
 final class Panel: NSPanel {
     override var canBecomeKey: Bool { true }
+    var hidden: () -> Void = {}
+    override func orderOut(_ sender: Any?) { super.orderOut(sender); hidden() }
+    override func close() { orderOut(nil) }
     override func cancelOperation(_ sender: Any?) { orderOut(nil) }
     // a menu bar app has no Edit menu, so the usual shortcuts are passed on here, by key position (any keyboard layout)
     override func performKeyEquivalent(with e: NSEvent) -> Bool {
@@ -111,6 +126,9 @@ final class Controller: NSObject, NSTextViewDelegate {
     var draft = "", reply = "", asked = 0, busy = false
     var copied = false  // the text was handed over by ⌘V: the next message replaces it
     var target: NSRunningApplication?
+    var pending: ((String?) -> Void)?  // a message held at the AI app's door: gets the masked text, or nil for "don't send"
+    var notice = ""                    // a warning that stays until the user does something
+    var aside = ""                     // what was in the window before it
     var ownChange = -1  // the clipboard as this app last left it
 
     var reading: Bool { mode.selectedSegment == 1 }
@@ -178,15 +196,55 @@ final class Controller: NSObject, NSTextViewDelegate {
             buttons.widthAnchor.constraint(equalTo: a.widthAnchor), status.widthAnchor.constraint(lessThanOrEqualTo: a.widthAnchor),
             b.heightAnchor.constraint(equalTo: a.heightAnchor), a.heightAnchor.constraint(greaterThanOrEqualToConstant: 60),
         ])
+        panel.hidden = { [weak self] in self?.settle(nil) }
         panel.center()
         show(status: "")
         layoutMode()
+    }
+
+    // MARK: a held message
+
+    func review(_ text: String, for app: NSRunningApplication?, _ done: @escaping (String?) -> Void) {
+        notice = ""
+        settle(nil)
+        remember()
+        aside = draft
+        draft = text
+        pending = done
+        target = app ?? target
+        mode.selectedSegment = 0
+        layoutMode()
+        show()
+    }
+
+    func settle(_ masked: String?) {
+        guard let p = pending else { return }
+        pending = nil
+        draft = aside
+        aside = ""
+        if !reading { layoutMode() }
+        p(masked)
+    }
+
+    func refuse(_ why: String) {
+        remember()
+        mode.selectedSegment = 0
+        layoutMode()
+        show()
+        notice = why + " You can write the message here instead."
+        show(status: notice, warning: true)
+    }
+
+    func show() {
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(top)
     }
 
     // MARK: opening
 
     func open() {
         if panel.isVisible && panel.isKeyWindow { panel.orderOut(nil); return }
+        notice = ""
         let pb = NSPasteboard.general
         if pb.changeCount != ownChange, let s = pb.string(forType: .string), hasPlaceholder(s) {
             remember()
@@ -214,6 +272,7 @@ final class Controller: NSObject, NSTextViewDelegate {
     func remember() { if reading { reply = top.string } else { draft = top.string } }
 
     @objc func modeChanged() {
+        notice = ""
         if reading { draft = top.string } else { reply = top.string }
         layoutMode()
         panel.makeFirstResponder(top)
@@ -224,13 +283,15 @@ final class Controller: NSObject, NSTextViewDelegate {
         lower.stringValue = reading ? "The same reply with the real values (only you see this):" : "What the AI will get:"
         always.isHidden = reading
         never.isHidden = reading
-        go.title = reading ? "Copy with real values" : "Put into \(target?.localizedName ?? "app")  ⏎"
+        mode.isEnabled = pending == nil
+        go.title = reading ? "Copy with real values" : pending != nil ? "Send masked  ⏎" : "Put into \(target?.localizedName ?? "app")  ⏎"
         refresh()
     }
 
     // MARK: the preview
 
     func textDidChange(_ n: Notification) {
+        notice = ""
         asked += 1
         let mine = asked
         go.isEnabled = !top.string.isEmpty
@@ -238,8 +299,8 @@ final class Controller: NSObject, NSTextViewDelegate {
     }
 
     func show(status s: String, warning: Bool = false) {
-        status.stringValue = s.isEmpty ? " " : s
-        status.textColor = warning ? .systemRed : .secondaryLabelColor
+        status.stringValue = !notice.isEmpty ? notice : s.isEmpty ? " " : s
+        status.textColor = warning || !notice.isEmpty ? .systemRed : .secondaryLabelColor
     }
 
     func refresh() {
@@ -283,8 +344,11 @@ final class Controller: NSObject, NSTextViewDelegate {
                                    .font: NSFont.systemFont(ofSize: 14, weight: .semibold)], range: m.range)
             }
             let n = r.count ?? 0
-            show(status: n == 0 ? "Nothing private found. Check it yourself: select a name above and press “Always hide selected”."
-                 : "🔒 \(privateValues(n)) hidden. Missed something? Select it above and press “Always hide selected”.")
+            if pending != nil {
+                show(status: n == 0 ? "Nothing is hidden any more. Enter sends this text; Esc sends nothing."
+                     : "🔒 Held back: \(privateValues(n)). Enter sends the masked text; Esc sends nothing. Missed something? Select it above.")
+            } else { show(status: n == 0 ? "Nothing private found. Check it yourself: select a name above and press “Always hide selected”."
+                 : "🔒 \(privateValues(n)) hidden. Missed something? Select it above and press “Always hide selected”.") }
         }
         bottom.textStorage?.setAttributedString(out)
     }
@@ -302,6 +366,7 @@ final class Controller: NSObject, NSTextViewDelegate {
     }
 
     @objc func send() {
+        notice = ""
         let text = top.string
         if busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
         if reading {
@@ -322,6 +387,11 @@ final class Controller: NSObject, NSTextViewDelegate {
                 self.top.isEditable = true
                 guard r.ok, let masked = r.text else { self.display(r); return }
                 if self.top.string != text { self.refresh(); return }
+                if self.pending != nil {
+                    self.settle(masked)
+                    self.panel.orderOut(nil)
+                    return
+                }
                 self.put(masked)
                 self.display(r)
                 self.finish()
@@ -430,7 +500,7 @@ final class ClipboardGuard {
     }
 
     /// Everything that was copied, formatting included, so that it can be put back.
-    func snapshot(_ pb: NSPasteboard) -> [NSPasteboardItem] {
+    static func snapshot(_ pb: NSPasteboard) -> [NSPasteboardItem] {
         (pb.pasteboardItems ?? []).map { old in
             let new = NSPasteboardItem()
             for t in old.types { if let d = old.data(forType: t) { new.setData(d, forType: t) } }
@@ -452,7 +522,7 @@ final class ClipboardGuard {
         let types = pb.types ?? []
         guard !types.contains(.fileURL), let text = pb.string(forType: .string), !text.isEmpty else { return }
         // empty until the masked text is ready, so that a quick ⌘V can't paste the real one
-        original = snapshot(pb)
+        original = ClipboardGuard.snapshot(pb)
         pb.clearContents()
         ours = pb.changeCount
         let waiting = ours
@@ -480,7 +550,10 @@ final class ClipboardGuard {
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let controller = Controller()
     lazy var clipboard = ClipboardGuard(controller)
+    lazy var gate = Gate(controller)
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    let gateItem = NSMenuItem(title: "Check messages and files before they're sent", action: #selector(toggleGate), keyEquivalent: "")
+    let reportItem = NSMenuItem(title: "Copy a check report", action: #selector(copyReport), keyEquivalent: "")
     let guardItem = NSMenuItem(title: "Mask copied text in AI apps", action: #selector(toggleGuard), keyEquivalent: "")
     let appItem = NSMenuItem(title: "", action: #selector(toggleApp), keyEquivalent: "")
     let pasteItem = NSMenuItem(title: "Let maskguard paste for me…", action: #selector(allowPaste), keyEquivalent: "")
@@ -495,7 +568,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         menu.addItem(withTitle: "Open maskguard   ⌃⌥M", action: #selector(openWindow), keyEquivalent: "")
         menu.addItem(.separator())
-        for i in [guardItem, appItem, pasteItem, loginItem] { menu.addItem(i) }
+        for i in [gateItem, guardItem, appItem, pasteItem, loginItem, reportItem] { menu.addItem(i) }
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit maskguard", action: #selector(quit), keyEquivalent: "")
         for i in menu.items { i.target = self }
@@ -507,12 +580,46 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self, let a = self.other(n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication) else { return }
             self.controller.target = a
             self.clipboard.look()
-            if !self.controller.reading { self.controller.go.title = "Put into \(a.localizedName ?? "app")  ⏎" }
+            if self.gate.on, ClipboardGuard.isAI(a) { self.greet(a) }
+            if !self.controller.reading, self.controller.pending == nil { self.controller.go.title = "Put into \(a.localizedName ?? "app")  ⏎" }
         }
         clipboard.told = { [weak self] in self?.tell($0) }
         clipboard.restart()
+        gate.told = { [weak self] in self?.tell($0) }
+        gate.changed = { [weak self] in self?.shield() }
         registerHotKey()
-        controller.open()
+        gate.start()
+        shield()
+        if UserDefaults.standard.object(forKey: "gate") == nil { firstTime() } else if !gate.on { controller.open() } else { allowPaste() }
+    }
+
+    /// Asked once, when the app is opened for the first time.
+    func firstTime() {
+        let yes = gate.ask("Check your messages before they reach an AI?",
+            "maskguard can check what you send in the Claude app's chat and in ChatGPT. When you press Enter and it finds private data, it "
+            + "opens with the masked text first. Files you attach are swapped for masked copies.\n\n"
+            + "macOS will ask you to allow maskguard under Accessibility. maskguard then sees your key presses and the message box of "
+            + "these apps. It uses them only for this check, stores no keys and sends nothing. It will also open when you log in, "
+            + "so that the check is always on.\n\nYou can change this in the shield's menu.", ["Turn it on", "Not now"]) == 0
+        gate.on = yes
+        if yes {
+            if SMAppService.mainApp.status != .enabled { try? SMAppService.mainApp.register() }
+            allowPaste()
+        } else { controller.open() }
+        shield()
+    }
+
+    /// The shield shows whether messages are checked.
+    func shield() {
+        let (name, says) = !gate.on ? ("lock.shield", "maskguard") : gate.active ? ("lock.shield.fill", "maskguard: messages are checked")
+            : ("exclamationmark.shield", "maskguard: messages are NOT checked yet")
+        item.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: says)
+        item.button?.toolTip = says
+    }
+
+    func greet(_ a: NSRunningApplication) {
+        if gate.active { Screen.wake(a.processIdentifier) }
+        tell(gate.active ? "Messages are checked here" : "NOT checked: allow maskguard in Accessibility")
     }
 
     func other(_ a: NSRunningApplication?) -> NSRunningApplication? {
@@ -548,9 +655,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ n: Notification) { clipboard.giveBack() }
 
     func menuNeedsUpdate(_ m: NSMenu) {
+        gateItem.state = gate.on ? (gate.active ? .on : .mixed) : .off
         guardItem.state = clipboard.on ? .on : .off
         let t = controller.target
-        appItem.isHidden = !clipboard.on || t?.bundleIdentifier == nil
+        appItem.isHidden = !(clipboard.on || gate.on) || t?.bundleIdentifier == nil
         appItem.title = "    … in \(t?.localizedName ?? "this app")"
         appItem.state = ClipboardGuard.isAI(t) ? .on : .off
         pasteItem.state = AXIsProcessTrusted() ? .on : .off
@@ -558,6 +666,18 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func openWindow() { controller.open() }
+    @objc func toggleGate() {
+        gate.on.toggle()
+        if gate.on { allowPaste() }
+        shield()
+    }
+    @objc func copyReport() {
+        guard let t = controller.target else { return }
+        DispatchQueue.global().async {
+            let r = self.gate.report(t)
+            DispatchQueue.main.async { self.controller.put(r); self.tell("Copied. It holds no text of yours.") }
+        }
+    }
     @objc func toggleGuard() { clipboard.on.toggle() }
     @objc func toggleApp() {
         guard let id = controller.target?.bundleIdentifier else { return }
@@ -577,8 +697,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 }
 
-let app = NSApplication.shared
-let delegate = App()
-app.delegate = delegate
-app.setActivationPolicy(.accessory)
-app.run()
+@main enum Main {
+    static let delegate = App()
+    static func main() {
+        NSApplication.shared.delegate = delegate
+        NSApplication.shared.setActivationPolicy(.accessory)
+        NSApplication.shared.run()
+    }
+}

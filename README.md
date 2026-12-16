@@ -105,17 +105,40 @@ Masked copies of PDF, Word, Excel, PowerPoint, RTF and ODT files are plain text,
 
 Open **maskguard** (in the Applications folder of your home folder). A shield appears in the menu bar, and **⌃⌥M** (Control+Option+M) opens the window over any app.
 
+Without the automatic check, or for very sensitive text:
+
 - **Write:** type your message there instead of in the AI app, so the app never gets the real text, not even as a draft. Below it you see what the AI will get. Press **Enter**: the masked text is copied, and you paste it with **⌘V** and send it yourself. If masking fails, nothing is copied.
 - **Read:** copy the AI's reply and press **⌃⌥M**. The window shows it with the real values underlined. Only you see this.
 - **Names:** names in free text are easily missed. Select one in the upper box and press **Always hide selected**.
 
-In the shield's menu:
+#### Automatic check before sending
 
-- **Let maskguard paste for me** makes Enter paste the text into the app. macOS asks you to allow this under Privacy & Security → Accessibility. maskguard uses it only to press ⌘V; it doesn't read your screen or keyboard.
+The first time you open it, maskguard asks whether to check your messages in the Claude app's chat and in ChatGPT. Say yes and allow **maskguard** under System Settings → Privacy & Security → Accessibility. Then type in those apps as usual:
+
+- **Text:** press Enter or click Send. maskguard holds the message and checks it. Nothing private: it's sent as usual. Otherwise the window opens with the masked text; **Enter** there puts the masked text into the app and sends it, **Esc** sends nothing.
+- **Files:** paste a file (⌘V), drop it on the app, press ⌘U or use the app's attach button. maskguard makes a masked copy, shows how much it hid, and attaches the copy. Your file doesn't change. Pictures and scans can't be checked; they're attached only if you say so.
+- **Pasted text** is masked as you paste it.
+
+If maskguard can't read the message box, or can't confirm that the box holds only masked text, nothing is sent and it tells you. Claude's Code tab is left to the plugin.
+
+The shield in the menu bar shows the state: filled = messages are checked; with an exclamation mark = **not** checked, because the permission is missing. After an update macOS asks for the permission again.
+
+Its limits:
+
+- **Drafts.** An AI app may save what you type before you press Enter; maskguard can't prevent that. For anything very sensitive, write in the window (⌃⌥M) instead.
+- **Ways around it.** Voice, menu commands such as Edit → Paste, files chosen with the keyboard, and Send or attach buttons that maskguard doesn't recognise aren't covered. AI websites in a browser aren't covered either.
+- **It must be running.** When maskguard is closed, nothing is checked. It opens when you log in, unless you switch that off.
+
+**Copy a check report** in the menu copies what maskguard recognises in the app you used last: kinds of controls and counts, none of your text.
+
+#### The shield's menu
+
+- **Check messages and files before they're sent** switches the automatic check on or off. With the permission, maskguard sees your key presses and, in the AI apps only, the message box. It uses them only for this check, stores no keys and sends nothing.
+- **Let maskguard paste for me** is the same permission without the check: Enter in the window pastes the text into the app.
 - **Mask copied text in AI apps** (off at first) masks what you copied while Claude or ChatGPT is in front, and gives the original back when you leave. Other apps can be added: open the app, then the shield's menu. It covers copied text only, not typing, files or pictures. Leave it off if you paste private data into Claude's Code tab: the plugin masks there already, and can't restore placeholders made here.
 - **Open at login**.
 
-Pictures, attached files and voice aren't masked here; for files use the Finder action above. The app is compiled on your Mac from `src/maskguard/window.swift`.
+The app is compiled on your Mac from `src/maskguard/window.swift` and `gate.swift`.
 
 ## Using it in Chat: the mask pad
 

@@ -1,5 +1,6 @@
 """maskguard.app: the questions its window asks, and how it is built."""
 import json
+import os
 import plistlib
 import shutil
 import subprocess
@@ -9,7 +10,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_files import env, hook, menu  # noqa: E402,F401  (env is a fixture)
+from test_files import REPO, env, hook, menu  # noqa: E402,F401  (env is a fixture)
 
 E = "anna.k@" + "firm-example.com"
 
@@ -82,3 +83,29 @@ def test_the_window_command(env):  # noqa: F811
     assert "usage" in run("/maskguard:window please")
     assert "removed" in run("/maskguard:window remove") and not app.exists()
     assert not list(Path(env["MASKGUARD_SERVICES_DIR"]).glob("*maskguard*"))
+
+
+def test_attached_files_become_masked_copies(env, tmp_path):  # noqa: F811
+    good, pic = tmp_path / "list.txt", tmp_path / "p.png"
+    good.write_text(f"Mail: {E}\n")
+    pic.write_bytes(b"\x89PNG")
+    code, out = menu(env, "window", stdin=json.dumps({"op": "files", "paths": [str(good), str(pic), str(tmp_path / "gone.txt")]}))
+    a, b, c = json.loads(out)["files"]
+    assert code == 0 and a["count"] == 1 and E not in Path(a["path"]).read_text() and E in good.read_text()
+    assert str(tmp_path) not in a["path"]  # not next to the user's file
+    assert "path" not in b and "pictures" in b["error"] and "path" not in c and c["error"]
+
+
+@pytest.mark.skipif(not os.environ.get("MASKGUARD_WINDOW_TESTS"), reason="opens windows for a minute: MASKGUARD_WINDOW_TESTS=1")
+def test_the_check_before_sending(env, tmp_path):  # noqa: F811
+    """tests/window/main.swift plays an AI app."""
+    src = REPO / "src/maskguard"
+    (tmp_path / "window.swift").write_text((src / "window.swift").read_text().split("@main")[0])
+    subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-o", str(tmp_path / "t"), str(tmp_path / "window.swift"),
+                    str(src / "gate.swift"), str(REPO / "tests/window/main.swift")], check=True)
+    home = Path(env["MASKGUARD_HOME"])
+    (home / "window.json").write_text(json.dumps({"python": sys.executable, "src": str(REPO / "src"), "home": str(home)}))
+    r = subprocess.run([str(tmp_path / "t")], env=env, capture_output=True, text=True, timeout=180)
+    if r.returncode == 3:
+        pytest.skip(r.stdout)
+    assert r.returncode == 0, r.stdout

@@ -309,11 +309,11 @@ def safe_stem(stem: str, call, session: str) -> str:
     return "document" if n else stem
 
 
-def mask_file(path, call, session: str = CHAT_SESSION) -> dict:
+def mask_file(path, call, session: str = CHAT_SESSION, folder: Path | None = None) -> dict:
     path = Path(path).expanduser()
     text, ext, enc, notes = read_document(path)
     masked, n = mask_text(text, call, session)
-    out = _free(path.parent, safe_stem(path.stem, call, session), "masked", ext)
+    out = _free(folder or path.parent, safe_stem(path.stem, call, session), "masked", ext)
     # Placeholders are plain ASCII, so the original encoding still fits.
     _write(out, masked.encode(enc))
     return {"path": out, "count": n, "notes": notes}

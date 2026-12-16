@@ -26,6 +26,8 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -165,10 +167,36 @@ def real_values(phs: list) -> dict:
     return values
 
 
+def attachments(paths: list) -> list:
+    """Masked copies of files on their way into an AI app, in maskguard's own folder; deleted after a day."""
+    base = fm_home() / "attach"
+    base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for old in base.iterdir():
+        if time.time() - old.stat().st_mtime > 86400:
+            shutil.rmtree(old, ignore_errors=True)
+    folder = Path(tempfile.mkdtemp(dir=base))
+    g, out = guard(), []
+    for p in paths:
+        one = {"name": Path(p).name}
+        try:
+            r = fm.mask_file(p, g.call, folder=folder)
+            one.update(path=str(r["path"]), count=r["count"], notes=r["notes"])
+        except OSError as e:
+            one["error"] = e.strerror or "it can't be read"
+        except Exception as e:
+            one["error"] = _why(e)
+        out.append(one)
+    return out
+
+
+def fm_home() -> Path:
+    return Path(os.environ.get("MASKGUARD_HOME", "~/.maskguard")).expanduser()
+
+
 def window() -> int:
     """One question from maskguard.app's window, as JSON on stdin; the answer goes to stdout."""
     q = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-    op, text = q["op"], q["text"]
+    op, text = q["op"], q.get("text", "")
     if op in ("preview", "mask"):  # a preview, made while typing, stores nothing
         r = guard().call({"op": "preview" if op == "preview" else "mask_prompt", "session": fm.CHAT_SESSION, "text": text})
         answer = {"text": r["masked"], "count": len(set(fm.PH_RE.findall(r["masked"])))}
@@ -181,6 +209,8 @@ def window() -> int:
                 last = m.end()
         parts.append({"text": text[last:], "hidden": False})
         answer = {"parts": [p for p in parts if p["text"]], "unknown": len(phs) - len(values)}
+    elif op == "files":
+        answer = {"files": attachments(q["paths"])}
     elif op in ("always", "never"):
         guard().call({"op": "add_term" if op == "always" else "allow", "term": text})
         answer = {}
@@ -299,13 +329,13 @@ def quit_window() -> None:
 
 def install_window_app(root: Path, home: Path) -> bool:
     """Compile window.swift into maskguard.app.  False: no compiler, or it failed."""
-    source = root / "src/maskguard/window.swift"
+    sources = [root / "src/maskguard/window.swift", root / "src/maskguard/gate.swift"]
     # asking for the compiler when it isn't there would open Apple's installer
-    if subprocess.run(["xcode-select", "-p"], capture_output=True).returncode or not source.exists():
+    if subprocess.run(["xcode-select", "-p"], capture_output=True).returncode or not all(s.exists() for s in sources):
         return False
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     (home / "window.json").write_text(json.dumps({"python": sys.executable, "src": str(root / "src"), "home": str(home)}))
-    stamp = hashlib.sha256(source.read_bytes()).hexdigest()
+    stamp = hashlib.sha256(b"".join(s.read_bytes() for s in sources)).hexdigest()
     app = APPS / "maskguard.app"
     try:  # the permission to paste belongs to this exact build: don't make the user give it again without need
         if plistlib.loads((app / "Contents/Info.plist").read_bytes()).get("MaskguardSource") == stamp:
@@ -319,7 +349,7 @@ def install_window_app(root: Path, home: Path) -> bool:
     (new / "Contents/Resources").mkdir()
     try:
         r = subprocess.run(["xcrun", "swiftc", "-O", "-swift-version", "5", "-target", f"{os.uname().machine}-apple-macosx13.0",
-                            "-o", str(new / "Contents/MacOS/maskguard"), str(source)], capture_output=True, timeout=300)
+                            "-o", str(new / "Contents/MacOS/maskguard"), *map(str, sources)], capture_output=True, timeout=300)
         if r.returncode:
             return False
         icon = root / "icon.png"
@@ -335,6 +365,8 @@ def install_window_app(root: Path, home: Path) -> bool:
         quit_window()
         shutil.rmtree(app, ignore_errors=True)
         shutil.move(str(new), str(app))
+        if not os.environ.get(QUIET):  # a permission given to the old build doesn't work for this one: let macOS ask again
+            subprocess.run(["tccutil", "reset", "Accessibility", "dev.maskguard.window"], capture_output=True, timeout=10)
         return True
     except (OSError, subprocess.SubprocessError):
         return False
