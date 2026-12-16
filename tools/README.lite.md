@@ -17,7 +17,9 @@
 
 ## Install
 
-1. **Install this plugin** from the plugin directory in the Claude app or Claude Code.
+1. **Install this plugin** from GitHub. It isn't in Claude's plugin directory.
+   - In the Claude app: open the plugin settings, choose **Add marketplace**, enter `niiutaa/maskguard` and sync, then install **maskguard-lite** (not **maskguard**, which is the full version).
+   - In Claude Code: `/plugin marketplace add niiutaa/maskguard`, then `/plugin install maskguard-lite@maskguard`.
 2. **Get the maskguard program.** Download it from its GitHub page, github.com/niiutaa/maskguard (green **Code** button, then **Download ZIP**), and unzip it.
 3. **Connect it.** In Terminal, go to that folder and run `scripts/maskguard-helper connect`. It copies the program to `~/.maskguard` and adds its file tools to Claude Code under the name `maskguard-files` (with `claude mcp add`). Keep the download if you want to add your own words to hide or remove the program later.
 4. **Start a new session** in the Code tab or Claude Code. Claude may ask for your permission the first time it uses the tools.

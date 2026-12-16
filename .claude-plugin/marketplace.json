@@ -8,6 +8,11 @@
       "name": "maskguard",
       "source": "./",
       "description": "Masks personal data and secrets before Claude sees them, in the Code tab and Claude Code, and restores real values in replies and edits."
+    },
+    {
+      "name": "maskguard-lite",
+      "source": "./lite-edition",
+      "description": "Smaller version without automatic masking: Claude opens files you choose with private data hidden. Needs the maskguard program set up once. Don't install it together with maskguard."
     }
   ],
   "description": "maskguard: hides personal data and secrets on your computer before Claude sees them, and shows you every substitution."

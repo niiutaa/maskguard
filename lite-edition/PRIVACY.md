@@ -9,8 +9,8 @@ Last updated: 16 December 2026. maskguard is made by Nikita (github.com/niiutaa)
 maskguard reads the text you send to Claude Code and the output of the tools Claude uses (files, command output), to find personal data and secrets and replace them with placeholders. This happens on your own computer:
 
 - **Full edition** (installed from github.com/niiutaa/maskguard): in maskguard's hooks and a small local process.
-- **Directory edition / connector** (from the Claude plugin directory): in the maskguard helper, which you install on your computer and which listens only on `127.0.0.1`. The plugin sends hook data only to that address.
-- **maskguard lite** (from the Claude plugin directory): in the maskguard program you install on your computer, which Claude Code starts itself, only for the files you ask Claude to open, mask or restore through it. It masks nothing automatically: text you type, and files Claude opens in other ways, reach Claude as they are.
+- **Connector edition**: in the maskguard helper, which you install on your computer and which listens only on `127.0.0.1`. The plugin sends hook data only to that address.
+- **maskguard lite** (installed from github.com/niiutaa/maskguard): in the maskguard program you install on your computer, which Claude Code starts itself, only for the files you ask Claude to open, mask or restore through it. It masks nothing automatically: text you type, and files Claude opens in other ways, reach Claude as they are.
 - **Mask pad**: in your browser page.
 
 ## What is stored, where, and for how long
