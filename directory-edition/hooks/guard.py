@@ -206,6 +206,21 @@ def copy_to_clipboard(text: str) -> bool:
     return False
 
 
+def open_page(url: str) -> bool:
+    """Open a web page in the user's browser. Only ever called for the mask pad, with nothing added to its address."""
+    if os.environ.get("MASKGUARD_NO_UI"):
+        return False
+    tool = "open" if sys.platform == "darwin" else "xdg-open"
+    if not url.startswith("https://") or not shutil.which(tool):
+        return False
+    try:
+        return subprocess.run([tool, url], stdin=subprocess.DEVNULL, capture_output=True, timeout=5).returncode == 0
+    except subprocess.TimeoutExpired:  # some systems wait until the browser closes
+        return True
+    except OSError:
+        return False
+
+
 def show(value: str, limit: int = 60) -> str:
     v = value.replace("\n", "⏎")
     return v if len(v) <= limit else v[:limit - 1] + "…"
@@ -420,10 +435,12 @@ def inapp_command(cmd: str, rest: str, args: list[str], sid: str) -> str:
                 "  /maskguard:forget [--all]      delete this session's (or every session's) stored values\n"
                 "  /maskguard:mask-file <file>    make a masked copy to attach in Claude chat\n"
                 "  /maskguard:restore-file <file> put real values back into a file from Claude chat\n"
-                "  /maskguard:pad                 link to the mask pad for Claude chat")
+                "  /maskguard:pad                 open the mask pad for Claude chat")
     if cmd == "pad":
         if PAD_URL:
-            return f"Mask pad for Claude chat: {PAD_URL}\nOpen it, type or paste your text, click Copy masked, and paste that into chat."
+            first = (f"The mask pad is open in your browser. If you don't see it: {PAD_URL}" if open_page(PAD_URL)
+                     else f"Open the mask pad: {PAD_URL}")
+            return f"{first}\nType or paste your text there, click Copy masked text, and paste that into chat."
         return f"The mask pad is the file {ROOT / 'pad' / 'maskpad.html'}: open it in your browser, or see the README."
     if cmd == "preview":
         if not rest.strip():

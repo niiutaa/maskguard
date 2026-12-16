@@ -69,7 +69,7 @@ Paste and send. Claude works with the placeholders; its reply shows the real val
 | `/maskguard:forget [--all]` | Delete this session's (or every session's) stored values |
 | `/maskguard:mask-file <file>` | Make a masked copy of a file, to attach in chat |
 | `/maskguard:restore-file <file>` | Put real values back into a file from chat |
-| `/maskguard:pad` | Link to the mask pad for Chat |
+| `/maskguard:pad` | Open the mask pad in your browser, for Chat |
 
 Settings live in `~/.maskguard/config.toml` (created by you, optional): `copy_masked_prompt = false` stops the clipboard copy, `hook_mode = "off"` turns maskguard off without uninstalling.
 
@@ -137,7 +137,7 @@ In the Code tab, with maskguard installed:
 
 ## Data handling and privacy
 
-- **Everything stays on your computer.** maskguard has no telemetry and no server. In the Code tab it makes no network calls at all. The optional proxy forwards only the masked request to the upstream you configure (`api.anthropic.com` by default). `/maskguard:setup` downloads packages from PyPI (and the spaCy model from GitHub with `--ner`) only when you run it. The mask pad runs in the page and is blocked from making network requests.
+- **Everything stays on your computer.** maskguard has no telemetry and no server. In the Code tab it makes no network calls at all. Only `/maskguard:pad` opens a web page, the mask pad, in your browser; nothing you typed is added to its address. The optional proxy forwards only the masked request to the upstream you configure (`api.anthropic.com` by default). `/maskguard:setup` downloads packages from PyPI (and the spaCy model from GitHub with `--ner`) only when you run it. The mask pad runs in the page and is blocked from making network requests.
 - **Where the real values are kept:** in a small maskguard process on your computer that the hooks start. It listens on a private socket file that only your user can open, and keeps each session's values apart. On macOS it also saves each session's values in your login **Keychain**, which encrypts them, so they survive a restart; they're deleted 30 days after the session was last used (`keep_days` in `[vault]`, or `0` to delete when the session ends). `/maskguard:forget` deletes the current session's values now, `/maskguard:forget --all` every session's. Set `keychain = false` under `[vault]` to keep values in memory only. On Linux values are kept in memory only.
 - **What it writes to disk:** your settings and always/never terms (`~/.maskguard/config.toml`, `dictionary.toml`), a list of which sessions have values in the Keychain and when they were last saved (`sessions.json`, no values), and a log without real values. Note that Claude Code's own session files on your computer contain what you typed.
 - **Deleting your data:** run `/maskguard:forget --all`, then delete `~/.maskguard`. (The Keychain items are named "maskguard session values" in Keychain Access.)

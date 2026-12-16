@@ -45,7 +45,7 @@ Start a new session in the Code tab. `/maskguard:status` shows what has been hid
 | `/maskguard:forget [--all]` | Delete this session's (or every session's) stored values |
 | `/maskguard:mask-file <file>` | Make a masked copy of a file, to attach in chat |
 | `/maskguard:restore-file <file>` | Put real values back into a file from chat |
-| `/maskguard:pad` | Link to the mask pad for Claude chat |
+| `/maskguard:pad` | Open the mask pad in your browser, for Claude chat |
 | `/maskguard:help` | List the commands |
 
 Commands run on your computer, in the helper; neither the command nor its output reaches Claude.

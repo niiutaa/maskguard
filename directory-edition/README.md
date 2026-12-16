@@ -15,7 +15,7 @@ maskguard keeps your personal data and secrets away from Claude. In the Code tab
 - **Files attached with `@`** skip Claude Code's tool hooks. If one holds private data or is a document, maskguard stops the prompt and gives you the same prompt without the `@`, so Claude opens the file the masked way.
 - **Claude's replies** show the real values again, underlined, on your screen only.
 - **Edits and commands** Claude makes get the real values back before they run, with your normal permission prompts.
-- **Claude chat:** `/maskguard:pad` links to the mask pad, a page that masks text you paste and restores replies.
+- **Claude chat:** `/maskguard:pad` opens the mask pad, a page that masks text you paste and restores replies.
 
 ## What it detects
 
@@ -33,7 +33,7 @@ Emails, phone numbers, credit cards (with checksum), card expiry and CVV, IBANs,
 | `/maskguard:forget [--all]` | Delete this session's (or every session's) stored values |
 | `/maskguard:mask-file <file>` | Make a masked copy of a file, to attach in chat |
 | `/maskguard:restore-file <file>` | Put real values back into a file from chat |
-| `/maskguard:pad` | Link to the mask pad for Claude chat |
+| `/maskguard:pad` | Open the mask pad in your browser, for Claude chat |
 | `/maskguard:help` | List the commands |
 
 All commands run on your computer; neither the command nor its output reaches Claude.
@@ -42,7 +42,7 @@ All commands run on your computer; neither the command nor its output reaches Cl
 
 - **Where values are kept:** in a small maskguard process on your computer, reachable only by your user. On macOS each session's values are also saved, encrypted, in your login Keychain so they survive a restart, and deleted 30 days after the session's last use. `/maskguard:forget` deletes them at once. On Linux values stay in memory only.
 - **What is written to disk:** your settings and always/never terms in `~/.maskguard`, a list of sessions with stored values (no values), and a log without values.
-- **Network:** none. maskguard makes no network connections.
+- **Network:** none. maskguard makes no network connections. Only `/maskguard:pad` opens a web page, the mask pad, in your browser; nothing you typed is added to its address.
 - **Settings:** optional, in `~/.maskguard/config.toml` (for example `keep_days = 0` under `[vault]` to delete values when a session ends, or `reveal_style = "bold"`).
 
 ## Claude chat: masking on your Mac

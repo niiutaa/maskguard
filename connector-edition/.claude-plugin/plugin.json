@@ -1,7 +1,7 @@
 {
   "name": "maskguard",
   "displayName": "maskguard",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Needs the free maskguard helper app on your computer. Hides emails, phone and card numbers, IDs, addresses, passwords and keys behind placeholders before Claude sees them, shows you every substitution and restores real values in edits and on screen. All masking runs in the helper on your computer; until it runs, prompts are blocked.",
   "author": {
     "name": "Nikita",

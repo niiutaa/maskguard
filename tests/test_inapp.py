@@ -15,6 +15,7 @@ SYSTEM_PY39 = "/usr/bin/python3"
 def run(home, payload, python=sys.executable, env_extra=None):
     env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_BASE_URL", "CLAUDE_CODE_ENTRYPOINT")}
     env["MASKGUARD_HOME"] = str(home)
+    env["MASKGUARD_NO_UI"] = "1"  # open no browser
     env.update(env_extra or {})
     r = subprocess.run([python, str(GUARD)], input=json.dumps(payload), capture_output=True, text=True,
                        env=env, timeout=60)
@@ -359,3 +360,18 @@ def test_a_note_with_a_hidden_value_is_still_shown(home):
 def test_command_after_the_apps_note_runs_locally(home):
     _, out, _ = prompt(home, NOTE + "\n\n/maskguard:help")
     assert out["decision"] == "block" and "/maskguard:pad" in out["reason"]
+
+
+@pytest.mark.parametrize("works", [True, False])
+def test_pad_command_opens_the_pad(home, tmp_path, works):
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    for name in ("open", "xdg-open"):
+        (bin_ / name).write_text(f'#!/bin/sh\necho "$@" >> "{tmp_path}/opened"\nexit {0 if works else 1}\n')
+        (bin_ / name).chmod(0o755)
+    _, out, _ = run(home, {"hook_event_name": "UserPromptSubmit", "session_id": "s1", "prompt": "/maskguard:pad pat@example.com"},
+                    env_extra={"PATH": f"{bin_}:{os.environ['PATH']}", "MASKGUARD_NO_UI": ""})
+    opened = (tmp_path / "opened").read_text().split()
+    assert len(opened) == 1 and opened[0].startswith("https://claude.ai/artifact/")  # the plain address, nothing the user typed
+    assert out["decision"] == "block" and opened[0] in out["reason"]
+    assert ("is open in your browser" in out["reason"]) == works
