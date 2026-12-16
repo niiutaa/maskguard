@@ -2,11 +2,12 @@
 
 maskguard keeps your personal data and secrets away from Claude. It finds emails, phone numbers, card numbers, passwords, API keys and anything else you tell it to hide, and swaps each one for a placeholder such as `<<EMAIL_1>>` before Claude sees it. You still read, and your tools still use, the real values. **Claude only sees placeholders; you see real values.** All of it runs on your computer.
 
-It works in three places:
+It works in four places:
 
 | Where | How | What's masked automatically | Your Claude account? |
 |---|---|---|---|
 | **Claude app, Code tab** (and Claude Code anywhere) | Plugin hooks, on by default | Your prompts (stopped and masked before sending), files and command output Claude reads; real values put back in edits, commands and in replies on screen | Yes, no extra setup |
+| **Claude chat, ChatGPT and other Mac apps** | The maskguard window, added with `/maskguard:window` | You type in the window (⌃⌥M) and paste the masked text; copied replies open with real values | Yes |
 | **Claude app, Chat** | The mask pad, a page that opens inside Claude | You paste the masked text yourself; paste the reply back to read it with real values | Yes |
 | **Claude Code in a terminal, fully automatic** | A local proxy (optional) | Everything Claude Code sends and receives, with an optional review step | Yes |
 
@@ -69,6 +70,7 @@ Paste and send. Claude works with the placeholders; its reply shows the real val
 | `/maskguard:forget [--all]` | Delete this session's (or every session's) stored values |
 | `/maskguard:mask-file <file>` | Make a masked copy of a file, to attach in chat |
 | `/maskguard:restore-file <file>` | Put real values back into a file from chat |
+| `/maskguard:window` | Install and open the Mac window for Claude chat, ChatGPT and other apps (`remove` takes it away) |
 | `/maskguard:pad` | Open the mask pad in your browser, for Chat |
 | `/maskguard:business on` / `off` | Disguise money amounts in this session, so that Claude can still analyse a report |
 
@@ -88,16 +90,32 @@ By default maskguard leaves business figures alone. Before you share a report yo
 
 ## Claude chat: masking on your Mac
 
-Claude chat can't run a plugin's hooks, so nothing there is masked automatically. Run `scripts/maskguard-helper install-menu` once to add these actions to your Mac:
+Claude chat can't run a plugin's hooks, so nothing there is masked automatically. Type `/maskguard:window` once in the Code tab (or run `scripts/maskguard-helper install-menu` in Terminal) to add these to your Mac:
 
 - **Text:** select what you typed and press **⌘⇧H** before you send it (or use Services → Mask with maskguard). The selection is replaced; the masked text is also copied, so ⌘V works where an app doesn't allow replacing.
 - **Files:** in Finder, right-click a file and choose **Mask file with maskguard** (under Quick Actions or Services). Attach the copy that ends in "(masked)".
 - **Replies:** select Claude's reply and press **⌘⇧U** (or use Services → Show real values with maskguard). For a file Claude made, use **Restore file with maskguard** in Finder.
-- **Copied text, in any app:** press ⌘C, then open **maskguard** (in the Applications folder of your home folder; keep it in the Dock). It masks the copied text so you can paste it, or shows a copied reply with its real values.
+- **A window to write in:** see the next section. Without Apple's command line tools you get a simpler **maskguard** app instead, which masks copied text: press ⌘C, open it, press ⌘V.
 
 The Claude app has no Services in its right-click menu; there they are in the menu bar, under **Claude → Services**.
 
 Masked copies of PDF, Word, Excel, PowerPoint, RTF and ODT files are plain text, so pictures, author names and revision history are left out. Text files (txt, md, csv, json, code) keep their type. Pictures, scanned PDFs and password-protected files can't be checked, so no copy is made. Chat placeholders are numbered from 1001, so they can't be confused with a Code session's. **Look over a masked copy before attaching it:** names in free text are easily missed.
+
+### The maskguard window: for Claude chat, ChatGPT and other apps
+
+Open **maskguard** (in the Applications folder of your home folder). A shield appears in the menu bar, and **⌃⌥M** (Control+Option+M) opens the window over any app.
+
+- **Write:** type your message there instead of in the AI app, so the app never gets the real text, not even as a draft. Below it you see what the AI will get. Press **Enter**: the masked text is copied, and you paste it with **⌘V** and send it yourself. If masking fails, nothing is copied.
+- **Read:** copy the AI's reply and press **⌃⌥M**. The window shows it with the real values underlined. Only you see this.
+- **Names:** names in free text are easily missed. Select one in the upper box and press **Always hide selected**.
+
+In the shield's menu:
+
+- **Let maskguard paste for me** makes Enter paste the text into the app. macOS asks you to allow this under Privacy & Security → Accessibility. maskguard uses it only to press ⌘V; it doesn't read your screen or keyboard.
+- **Mask copied text in AI apps** (off at first) masks what you copied while Claude or ChatGPT is in front, and gives the original back when you leave. Other apps can be added: open the app, then the shield's menu. It covers copied text only, not typing, files or pictures. Leave it off if you paste private data into Claude's Code tab: the plugin masks there already, and can't restore placeholders made here.
+- **Open at login**.
+
+Pictures, attached files and voice aren't masked here; for files use the Finder action above. The app is compiled on your Mac from `src/maskguard/window.swift`.
 
 ## Using it in Chat: the mask pad
 
@@ -207,7 +225,7 @@ Responses, both JSON and SSE streams, are unmasked in text blocks and in tool_us
 ## Honest limitations
 
 - **Prompts need one paste in the Code tab.** Claude Code's hooks can stop a prompt but can't rewrite it, so maskguard stops it and gives you the masked version to send. Only the proxy masks prompts without that step.
-- **Chat isn't masked automatically.** Plugins can't change Chat messages; use the right-click actions or the mask pad.
+- **Chat isn't masked automatically.** Plugins can't change Chat messages; use the maskguard window, the right-click actions or the mask pad.
 - **Forgotten values can't be restored.** After `/maskguard:forget`, after `keep_days`, or on Linux after a restart, placeholders from earlier in a conversation can't be turned back into values; tool calls that use them are refused rather than run with the wrong data.
 - **Detectors miss things.** Regex and entropy rules catch structured data well and free text poorly. Apart from the patterns above (names after a title, greeting or label or next to an email or phone, in a table column headed "Contact", "Employee" or similar, self-introductions, Russian full names and common first names with a surname, company names with a legal form), names on their own, less common names, nicknames, company names and locations are only caught by your dictionary, by manual review, or by the optional NER, and NER misses things too. Review is there because detectors are imperfect.
 - **Context can still identify someone.** "The CFO of our 12-person startup in Reykjavík who ran the 2019 marathon" contains no PII token. Masking hides values, not meaning.

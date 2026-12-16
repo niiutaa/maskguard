@@ -45,7 +45,7 @@ ROOT = Path(__file__).resolve().parent.parent
 HOME = Path(os.environ.get("MASKGUARD_HOME", "~/.maskguard")).expanduser()
 PROXY_COMMANDS = {"setup", "start", "stop", "review", "mask", "unmask", "send", "reject", "open"}
 INAPP_COMMANDS = {"status", "preview", "vault", "add-term", "allow", "pad", "help", "forget", "mask-file",
-                   "restore-file", "business"}
+                   "restore-file", "business", "window"}
 COMMANDS = PROXY_COMMANDS | INAPP_COMMANDS
 MAX_REASON = 20000
 CWD = None  # the session's folder, from the hook event
@@ -450,6 +450,38 @@ def _type_arg(args: list[str]) -> tuple[list[str], str | None]:
     return args, None
 
 
+def window_command(args: list[str]) -> str:
+    """Install maskguard.app and the right-click actions, or take them away."""
+    if args not in ([], ["remove"]):
+        return "usage: /maskguard:window   or   /maskguard:window remove"
+    if sys.platform != "darwin":
+        return "The maskguard window is for Macs only. /maskguard:pad opens the mask pad, which works everywhere."
+    if not (ROOT / "src/maskguard/helper.py").exists():
+        return "This edition doesn't include the maskguard window. The full edition: github.com/niiutaa/maskguard"
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+    try:
+        r = subprocess.run([sys.executable, "-m", "maskguard.helper", "remove-menu" if args else "install-menu"], env=env,
+                           capture_output=True, text=True, timeout=50, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return "That took too long and was stopped. Please run /maskguard:window again."
+    if r.returncode:
+        return "That didn't work: " + ((r.stdout + r.stderr).strip().splitlines() or ["no reason given"])[-1][:300]
+    if args:
+        return "The maskguard window, its shortcuts and the right-click actions are removed. The plugin still masks in the Code tab."
+    app = Path(os.environ.get("MASKGUARD_APPS_DIR", "~/Applications")).expanduser() / "maskguard.app"
+    if not (app / "Contents/MacOS/maskguard").exists():
+        return ("Apple's free command line tools are needed to build the window. Install them by running this in Terminal:\n"
+                "  xcode-select --install\nThen run /maskguard:window again. Until then you have a simpler maskguard app: copy text, "
+                f"open {app}, and paste the masked text.")
+    if not os.environ.get("MASKGUARD_NO_UI"):
+        subprocess.run(["open", str(app)], capture_output=True, timeout=10)
+    return ("The maskguard window is installed: look for the shield in the menu bar.\n"
+            "  ⌃⌥M (Control+Option+M) opens it over any app. Type there, press Enter, then ⌘V in the AI app.\n"
+            "  Copy an AI's reply and press ⌃⌥M to read it with the real values.\n"
+            "  In Finder, right-click a file and choose “Mask file with maskguard”.\n"
+            "What you type directly into Claude chat or another AI app is not masked.")
+
+
 def inapp_command(cmd: str, rest: str, args: list[str], sid: str) -> str:
     if cmd in ("mask-file", "restore-file"):
         return file_command(cmd, args)
@@ -464,7 +496,10 @@ def inapp_command(cmd: str, rest: str, args: list[str], sid: str) -> str:
                 "  /maskguard:business on|off     disguise money amounts, so that Claude can still analyse them\n"
                 "  /maskguard:mask-file <file>    make a masked copy to attach in Claude chat\n"
                 "  /maskguard:restore-file <file> put real values back into a file from Claude chat\n"
+                "  /maskguard:window [remove]     install the Mac window for Claude chat, ChatGPT and other apps\n"
                 "  /maskguard:pad                 open the mask pad for Claude chat")
+    if cmd == "window":
+        return window_command(args)
     if cmd == "pad":
         if PAD_URL:
             first = (f"The mask pad is open in your browser. If you don't see it: {PAD_URL}" if open_page(PAD_URL)

@@ -51,7 +51,7 @@ DEFAULT_PORT = 8791
 LABEL = "dev.maskguard.helper"
 PLIST = Path("~/Library/LaunchAgents").expanduser() / f"{LABEL}.plist"
 MAX_BODY = 64 << 20
-VERSION = "0.1.10"
+VERSION = "0.1.11"
 FILES_NAME = "maskguard-files"  # the name of the file tools in Claude Code; lite-edition/ uses it
 SERVER_NAME = "helper"  # the key under mcpServers in the connector's plugin.json
 
@@ -363,6 +363,9 @@ def install_app() -> Path:
     shutil.copytree(ROOT / "src/maskguard", new / "src/maskguard", ignore=shutil.ignore_patterns("__pycache__"))
     (new / "hooks").mkdir()
     shutil.copyfile(GUARD, new / "hooks/guard.py")
+    icon = ROOT / ".claude-plugin/icon.png"
+    if icon.exists():
+        shutil.copyfile(icon, new / "icon.png")
     shutil.rmtree(APP, ignore_errors=True)
     new.rename(APP)
     return APP
@@ -446,8 +449,14 @@ def cmd_install_menu(args) -> int:
     for name, kind, _ in menu.ACTIONS.values():
         print(f"  {name}  ({'selected text' if kind == 'text' else 'files in Finder'})")
     print("Shortcuts for selected text: ⌘⇧H masks, ⌘⇧U shows real values.")
-    print(f"For copied text: open {menu.APPS / 'maskguard.app'}")
+    print(f"To write a message for any AI app: open {menu.APPS / 'maskguard.app'}, then press ⌃⌥M anywhere.")
     print("If one doesn't show up: System Settings → Keyboard → Keyboard Shortcuts → Services.\n")
+    return 0
+
+
+def cmd_remove_menu(args) -> int:
+    menu.uninstall()
+    print("The maskguard window and the right-click actions are removed.")
     return 0
 
 
@@ -510,6 +519,7 @@ def main(argv=None) -> int:
     s.add_argument("--no-menu", action="store_true", help="don't add the right-click actions")
     s.set_defaults(fn=cmd_setup)
     sub.add_parser("install-menu", help="only add the right-click actions (for chat)").set_defaults(fn=cmd_install_menu)
+    sub.add_parser("remove-menu", help="remove the window and the right-click actions").set_defaults(fn=cmd_remove_menu)
     sub.add_parser("show", help="show the address and key for the plugin's options").set_defaults(fn=cmd_show)
     sub.add_parser("status", help="is the helper running?").set_defaults(fn=cmd_status)
     sub.add_parser("connect", help="add the file tools for maskguard lite to Claude Code").set_defaults(fn=cmd_connect)

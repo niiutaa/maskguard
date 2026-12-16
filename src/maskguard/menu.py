@@ -9,13 +9,15 @@ Four Quick Actions in ~/Library/Services, made by `maskguard-helper install-menu
 
 Apps built with web technology, the Claude app among them, don't show Services in their right-click menu, so
 the two text actions also have shortcuts (⌘⇧H hides, ⌘⇧U shows), and `maskguard.app` in ~/Applications
-works on the clipboard: copy, open it, paste.
+opens a window to write in (window.swift).  It is compiled here, on the user's Mac; without Apple's compiler
+a simpler app is made, which works on the clipboard: copy, open it, paste.
 
 Each runs `python -m maskguard.menu <action>` on this computer. Text arrives on stdin, never on a command
 line. If masking fails, an alert says so and no text is returned, so unmasked text never looks masked.
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -144,12 +146,7 @@ def reveal(text: str, other: str | None = None) -> str:
     phs = sorted(set(fm.PH_RE.findall(text)))
     if not phs:
         return dialog("There are no placeholders such as <<EMAIL_1001>> in the selected text.")
-    g = guard()
-    values = {}
-    for session in (fm.CHAT_SESSION, fm.FILES_SESSION):
-        left = [p for p in phs if p not in values]
-        got = g.call({"op": "unmask_obj", "session": session, "obj": left})["obj"] if left else []
-        values.update({p: v for p, v in zip(left, got) if v != p})
+    values = real_values(phs)
     real, unknown = fm.PH_RE.sub(lambda m: values.get(m.group(), m.group()), text), [p for p in phs if p not in values]
     note = (f"\n\n{len(unknown)} placeholder(s) are unknown here: made by the mask pad or a Code session, "
             "or deleted." if unknown else "")
@@ -157,6 +154,40 @@ def reveal(text: str, other: str | None = None) -> str:
     if os.environ.get(QUIET):
         sys.stdout.buffer.write(real.encode("utf-8"))
     return dialog(short + note, copy=real, other=other)
+
+
+def real_values(phs: list) -> dict:
+    g, values = guard(), {}
+    for session in (fm.CHAT_SESSION, fm.FILES_SESSION):
+        left = [p for p in phs if p not in values]
+        got = g.call({"op": "unmask_obj", "session": session, "obj": left})["obj"] if left else []
+        values.update({p: v for p, v in zip(left, got) if v != p})
+    return values
+
+
+def window() -> int:
+    """One question from maskguard.app's window, as JSON on stdin; the answer goes to stdout."""
+    q = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+    op, text = q["op"], q["text"]
+    if op in ("preview", "mask"):  # a preview, made while typing, stores nothing
+        r = guard().call({"op": "preview" if op == "preview" else "mask_prompt", "session": fm.CHAT_SESSION, "text": text})
+        answer = {"text": r["masked"], "count": len(set(fm.PH_RE.findall(r["masked"])))}
+    elif op == "reveal":
+        phs = sorted(set(fm.PH_RE.findall(text)))
+        values, parts, last = real_values(phs), [], 0
+        for m in fm.PH_RE.finditer(text):
+            if m.group() in values:
+                parts += [{"text": text[last:m.start()], "hidden": False}, {"text": values[m.group()], "hidden": True}]
+                last = m.end()
+        parts.append({"text": text[last:], "hidden": False})
+        answer = {"parts": [p for p in parts if p["text"]], "unknown": len(phs) - len(values)}
+    elif op in ("always", "never"):
+        guard().call({"op": "add_term" if op == "always" else "allow", "term": text})
+        answer = {}
+    else:
+        raise ValueError("unknown question")
+    print(json.dumps({"ok": True, **answer}, ensure_ascii=False))
+    return 0
 
 
 def files(action: str, paths: list) -> int:
@@ -252,10 +283,63 @@ def install(root: Path, home: Path) -> list:
         (bundle / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
         (bundle / "Contents/document.wflow").write_bytes(plistlib.dumps(doc))
         made.append(bundle)
-    install_clipboard_app(root, home)
+    if not install_window_app(root, home):
+        install_clipboard_app(root, home)
     if not os.environ.get(QUIET):
         subprocess.run(["/System/Library/CoreServices/pbs", "-update"], capture_output=True, timeout=30)
     return made
+
+
+def quit_window() -> None:
+    """Ask a running window to quit, so that an old version doesn't stay (it first gives back a copied text)."""
+    _js("ObjC.import('AppKit'); function run(){"
+        "const a=$.NSRunningApplication.runningApplicationsWithBundleIdentifier('dev.maskguard.window').js;"
+        "a.forEach(x=>x.terminate); if(a.length) delay(1)}")
+
+
+def install_window_app(root: Path, home: Path) -> bool:
+    """Compile window.swift into maskguard.app.  False: no compiler, or it failed."""
+    source = root / "src/maskguard/window.swift"
+    # asking for the compiler when it isn't there would open Apple's installer
+    if subprocess.run(["xcode-select", "-p"], capture_output=True).returncode or not source.exists():
+        return False
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    (home / "window.json").write_text(json.dumps({"python": sys.executable, "src": str(root / "src"), "home": str(home)}))
+    stamp = hashlib.sha256(source.read_bytes()).hexdigest()
+    app = APPS / "maskguard.app"
+    try:  # the permission to paste belongs to this exact build: don't make the user give it again without need
+        if plistlib.loads((app / "Contents/Info.plist").read_bytes()).get("MaskguardSource") == stamp:
+            return True
+    except (OSError, ValueError):
+        pass
+    APPS.mkdir(parents=True, exist_ok=True)
+    new = home / "maskguard.app"
+    shutil.rmtree(new, ignore_errors=True)
+    (new / "Contents/MacOS").mkdir(parents=True)
+    (new / "Contents/Resources").mkdir()
+    try:
+        r = subprocess.run(["xcrun", "swiftc", "-O", "-swift-version", "5", "-target", f"{os.uname().machine}-apple-macosx13.0",
+                            "-o", str(new / "Contents/MacOS/maskguard"), str(source)], capture_output=True, timeout=300)
+        if r.returncode:
+            return False
+        icon = root / "icon.png"
+        if icon.exists():
+            subprocess.run(["sips", "-z", "512", "512", "-s", "format", "icns", str(icon), "--out",
+                            str(new / "Contents/Resources/icon.icns")], capture_output=True)
+        (new / "Contents/Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleIdentifier": "dev.maskguard.window", "CFBundleName": "maskguard", "CFBundleExecutable": "maskguard",
+            "CFBundlePackageType": "APPL", "CFBundleIconFile": "icon", "CFBundleShortVersionString": "1.0", "CFBundleVersion": "1",
+            "LSUIElement": True, "LSMinimumSystemVersion": "13.0", "NSHighResolutionCapable": True, "MaskguardSource": stamp}))
+        if subprocess.run(["codesign", "--force", "--sign", "-", str(new)], capture_output=True).returncode:
+            return False
+        quit_window()
+        shutil.rmtree(app, ignore_errors=True)
+        shutil.move(str(new), str(app))
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+    finally:
+        shutil.rmtree(new, ignore_errors=True)
 
 
 def install_clipboard_app(root: Path, home: Path) -> Path:
@@ -271,6 +355,7 @@ def install_clipboard_app(root: Path, home: Path) -> Path:
 
 
 def uninstall() -> None:
+    quit_window()
     shutil.rmtree(APPS / "maskguard.app", ignore_errors=True)
     for name, _, _ in ACTIONS.values():
         shutil.rmtree(SERVICES / f"{name}.workflow", ignore_errors=True)
@@ -278,7 +363,7 @@ def uninstall() -> None:
 
 def main(argv: list) -> int:
     action = argv[0] if argv else ""
-    if action not in ACTIONS and action != "clipboard":
+    if action not in ACTIONS and action not in ("clipboard", "window"):
         print("usage: python -m maskguard.menu " + " | ".join([*ACTIONS, "clipboard"]), file=sys.stderr)
         return 2
     try:
@@ -286,10 +371,15 @@ def main(argv: list) -> int:
             return mask_text()
         if action == "clipboard":
             return clipboard()
+        if action == "window":
+            return window()
         if action == "reveal-text":
             return reveal_text()
         return files(action, argv[1:])
     except Exception as e:
+        if action == "window":
+            print(json.dumps({"ok": False, "error": _why(e)}))
+            return 1
         dialog(("NOT masked: nothing was changed. " if action in ("mask-text", "clipboard") else "That didn't work: ")
                + _why(e) + ".", caution=True)
         print(f"maskguard: {type(e).__name__}", file=sys.stderr)
