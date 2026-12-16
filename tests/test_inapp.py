@@ -261,7 +261,7 @@ def test_reveal_underlines_every_value_across_batches(home):
     N, E = "<" + "<PERSON_1>" + ">", "<" + "<EMAIL_1>" + ">"
     u = f"<u>{mail}</u>"
     assert md(f"Hi {N}, see [mail](mailto:{E}), the address ({E}), E:{E} and `to={E}`.\n```python\nTO = '{E}'\n") == (
-        f"Hi <u>Maksim</u>, see [mail](mailto:{mail}), the address ({u}), E:{u} and `to=`<u>`{mail}`</u>.\n"
+        f"Hi <u>Maksim</u>, see <u>[mail](mailto:{mail})</u>, the address ({u}), E:{u} and `to=`<u>`{mail}`</u>.\n"
         f"```python\nTO = '{mail}'\n")
     # still inside the fence opened in the previous batch: plain, then listed under the block
     assert md(f"NAME = '{N}'\n```\n") == (
@@ -278,7 +278,11 @@ def test_reveal_underlines_unusual_values_and_places():
     odd, key = ph("p*ss<w>&_rd", "SECRET"), ph("line one\nline two", "PRIVATE_KEY")
     assert show(f"pw={odd}") == "pw=<u>p\\*ss\\<w\\>\\&\\_rd</u>"  # shown literally, not as markup
     assert show(f"key: {key}") == "key: <u>line one</u>\n<u>line two</u>"
-    assert show(f"https://x.example/?t={odd}") == "https://x.example/?t=p*ss<w>&_rd"  # a link keeps working
+    tok = ph("abc123def456", "SECRET")  # in a web address the whole link is underlined, so that it keeps working
+    assert show(f"Open https://x.example/?t={tok}&x=1, then {tok}") == (
+        "Open <u>https://x.example/?t=abc123def456&x=1,</u> then <u>abc123def456</u>")
+    assert show(f"[open](https://x.example/{tok}) or [docs](https://x.example)") == (
+        "<u>[open](https://x.example/abc123def456)</u> or [docs](https://x.example)")
     block = f"1. Run:\n    ```bash\n    a {odd}\n    ```\n    Done\n"  # a code block inside a list
     out = show(block)
     assert "    a p*ss<w>&_rd\n" in out and "\n    🔒 Hidden from Claude in this code: <u>" in out and out.endswith("    Done\n")
@@ -365,14 +369,18 @@ def test_the_apps_note_stays_out_of_the_masked_prompt(home):
                  paste % (NOTE + "\n\nTo: pat@example.com\n"), paste % NOTE + "\nTo: pat@example.com"):
         _, out, _ = prompt(home, text)
         assert ready(out) == "    To: " + ph1, text
+    # a private value only in the app's note: the user gets their own text back, and is told why
+    _, out, _ = prompt(home, NOTE.replace("a folder", "a folder. Report: pat" + "@corp.example") + "\nUnderline all values, please")
+    assert ready(out) == "    Underline all values, please\n\nThe Claude app adds a note of its own to this message, and " \
+        "1 hidden value was only there, not in your text.\nThe note was left out, so what is ready to send is exactly what you wrote."
     # not at the start: the user's own text
     _, out, _ = prompt(home, "To: pat@example.com\n" + NOTE + "end")
     assert "started this session" in ready(out)
 
 
-def test_a_note_with_a_hidden_value_is_still_shown(home):
+def test_a_private_value_in_the_apps_note_is_never_sent(home):
     _, out, _ = prompt(home, NOTE.replace("a folder", "a folder of pat@example.com") + "\nHello")
-    assert out["decision"] == "block" and "started this session" in ready(out)
+    assert out["decision"] == "block" and ready(out).startswith("    Hello\n\nThe Claude app adds a note")
 
 
 def test_command_after_the_apps_note_runs_locally(home):

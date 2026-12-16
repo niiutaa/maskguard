@@ -9,7 +9,7 @@ from collections import OrderedDict
 from .. import placeholder as ph
 from ..config import DETECTORS, Config
 from ..vault import Vault, is_trivial
-from . import more, patterns
+from . import more, patterns, tables
 from .base import Span, resolve
 
 ORDER = {name: i for i, name in enumerate(DETECTORS)}
@@ -56,6 +56,8 @@ class Engine:
         for name, fn in {**patterns.REGEX_DETECTORS, **more.MORE_DETECTORS}.items():
             if on.get(name):
                 out += [Span(s, e, t, name) for s, e, t in fn(text)]
+        if on.get("fields"):
+            out += [Span(s, e, t, "fields") for s, e, t in tables.find(text) if t != "PERSON" or on.get("people")]
         if on.get("entropy"):
             out += [Span(s, e, t, "entropy") for s, e, t in
                     patterns.entropy(text, self.cfg.entropy_min_length, self.cfg.entropy_threshold)]

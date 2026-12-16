@@ -17,7 +17,7 @@ DETECTORS = [
     "passport", "phone", "ip", "address", "name_intro", "ru_ids", "ru_org", "ru_name", "ru_address", "labelled",
     # detectors/more.py ("devices" is above: an IMEI also looks like a card number)
     "companies", "people", "local_phone", "social", "postcode", "gps", "documents", "vehicles", "bank", "salary",
-    "crypto", "health", "service_keys", "hostnames",
+    "crypto", "health", "service_keys", "hostnames", "phrases", "fields",
     "entropy", "dictionary", "ner", "known",
 ]
 DEFAULT_ON = {d: d != "ner" for d in DETECTORS}

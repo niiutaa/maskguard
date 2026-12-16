@@ -12,8 +12,6 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 
-from . import tables
-
 L = "A-Za-zА-Яа-яЁёÀ-ɏ"
 B = rf"(?<![{L}0-9_])"  # start / end of a word
 E = rf"(?![{L}0-9_])"
@@ -48,6 +46,9 @@ BANKY = r"[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?"
 CUR = r"(?:US\$|[$€£₽¥]|(?:usd|eur|gbp|rub|chf|cad|aud)" + E + r")"
 AMOUNT = (rf"((?:{CUR}{_})?\d(?:[\d]|[ ,.'’](?=\d)){{0,14}}(?:{_}(?:k|тыс\.?|млн\.?)(?![{L}0-9_]))?"
           rf"(?:{_}(?:[$€£₽¥]|(?:usd|eur|gbp|rub|руб(?:лей|ля|\.)?|р\.|dollars|euros|pounds){E}))?)")
+MEDS = "prozac|zoloft|xanax|lexapro|ritalin|adderall|viagra|insulin|metformin|lipitor|atorvastatin|lisinopril|levothyroxine|amlodipine|omeprazole|losartan|gabapentin|sertraline|fluoxetine|escitalopram|citalopram|paroxetine|venlafaxine|duloxetine|bupropion|wellbutrin|cymbalta|lithium|quetiapine|seroquel|risperidone|olanzapine|aripiprazole|abilify|diazepam|valium|lorazepam|ativan|alprazolam|clonazepam|zolpidem|ambien|methadone|suboxone|buprenorphine|oxycodone|hydrocodone|morphine|tramadol|fentanyl|codeine|warfarin|eliquis|xarelto|prednisone|humira|ozempic|wegovy|mounjaro|semaglutide|methotrexate|tamoxifen|truvada|biktarvy|antidepressants?|antipsychotics?|chemotherapy|инсулин|метформин|прозак|антидепрессант[а-яё]*|ксанакс|диазепам|трамадол|варфарин"
+DATE = (r"(?:\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})|\d{4}[./-]\d{1,2}[./-]\d{1,2}|"
+        r"\d{1,2}(?:st|nd|rd|th)?[ \t]+(?:of[ \t]+)?[a-zа-яё]{3,9}\.?,?[ \t]+\d{4}|[a-z]{3,9}\.?[ \t]+\d{1,2}(?:st|nd|rd|th)?,?[ \t]+\d{4})")
 DOC_VALUE = r"((?=[^\s]*\d[^\s]*\d[^\s]*\d)[A-ZА-ЯЁa-zа-яё0-9][A-ZА-ЯЁa-zа-яё0-9/_-]{2,30}[A-ZА-ЯЁa-zа-яё0-9])" + E
 
 RULES: list = [
@@ -117,11 +118,67 @@ RULES: list = [
     ("service_keys", "SECRET", r"[?&](?:sig|signature|x-amz-signature|x-amz-security-token|x-goog-signature|access_token|auth|api[_-]?key|key|password|pwd|code|session(?:id)?)=([A-Za-z0-9%+/=._~-]{12,2000})", "i", "d1"),
     ("service_keys", "SECRET", rf"{B}AccountKey=([A-Za-z0-9+/]{{40,}}={{0,2}})", "", ""),
     ("hostnames", "HOSTNAME", r"(?<![A-Za-z0-9.@_-])((?=[A-Za-z0-9.-]*[0-9-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.){1,5}(?:internal|corp|intranet|lan))(?![A-Za-z0-9_(-]|\.[A-Za-z0-9])", "", ""),
+
+    # --- the same things said another way -------------------------------------------------------------
+    ("phrases", "EMAIL", r"(?<![A-Za-z0-9._%+-])([A-Za-z0-9][A-Za-z0-9._%+-]{0,40}[ ]?(?:\[at\]|\(at\)|\{at\}|[ ]at[ ](?=[A-Za-z0-9-]+[ ]?(?:\[dot\]|\(dot\)|[ ]dot[ ])))[ ]?[A-Za-z0-9-]{1,40}(?:[ ]?(?:\.|\[dot\]|\(dot\)|\{dot\}|[ ]dot[ ])[ ]?[A-Za-z]{2,20}){1,3})(?![A-Za-z0-9-])", "i", ""),
+    ("phrases", "SOCIAL_ACCOUNT", rf"{B}(?:telegram|skype|instagram|insta|discord|snapchat|tiktok|wechat|twitter|телеграм[а-яё]*|скайп[а-яё]*|инстаграм[а-яё]*)(?:{S}(?:id|handle|account|username|name))?{S}(?:is|это){S}(@?[A-Za-z0-9][A-Za-z0-9_.]{{2,40}}[A-Za-z0-9_]){E}", "i", "handle"),
+    ("phrases", "PHONE", rf"{B}(?:(?:call|text|ring|reach|phone|contact|whatsapp|message)(?:{S}(?:me|us|him|her|them))?{S}(?:at|on)|(?:my|his|her|their|our){S}(?:new{S})?(?:phone{S}|cell{S}|mobile{S})?number(?:{S}is|{_}:)|(?:мой|его|её|ее|их|наш){S}(?:новый{S})?(?:номер|телефон)(?:{S}телефона)?{_}[:—–-]?|звоните(?:{S}(?:мне|нам))?(?:{S}(?:на|по))?(?:{S}номер)?){S}(\+?[(\d][\d ()-]{{5,18}}\d)(?![\d.]\d|\d)", "i", "d7"),
+    ("phrases", "PHONE", r"(?<![\d.+A-Za-z_-])(00[1-9]\d{0,2}[ -]\(?\d{1,4}\)?(?:[ -]\d{2,4}){2,4})(?![\d-])", "", "d7"),
+    ("phrases", "CREDIT_CARD", rf"{B}(?:(?:credit{S}|debit{S}|bank{S})?card(?:{NO})?|карт[а-яё]*(?:{S}(?:номер|№))?|номер{S}карт[а-яё]*){IS}(\d{{4}}(?:[ -]?\d{{4}}){{2}}[ -]?\d{{1,7}})(?![\d-])", "i", ""),
+    ("phrases", "IBAN", rf"{B}iban{NO}?{IS}([A-Z]{{2}}\d{{2}}[ ]?[A-Z0-9]{{4}}(?:[ ]?(?=[A-Z]{{0,3}}\d)[A-Z0-9]{{4}}){{1,6}}(?:[ ]?(?=[A-Z]{{0,2}}\d)[A-Z0-9]{{1,3}})?){E}", "i", "d7"),
+    ("phrases", "SSN", rf"{B}(?:ssn|social{S}security(?:{S}(?:number|no\.?|#))?){IS}(\d{{3}}[ -]?\d{{2}}[ -]?\d{{4}})(?![\d-])", "i", ""),
+    ("phrases", "NATIONAL_ID", rf"{B}(?:снилс|иин|жсн){_}[:=№#—–-]*{_}(\d{{3}}[ -]?\d{{3}}[ -]?\d{{3}}[ -]?\d{{2,3}})(?!\d)", "i", ""),
+    ("phrases", "PASSPORT", rf"{B}passports?{NO}?{_}(?:is|[:=#№—–-])?{_}((?=[A-Z0-9]*\d[A-Z0-9]*\d[A-Z0-9]*\d)[A-Z0-9]{{6,9}}){E}", "i", "d4"),
+    ("phrases", "PASSPORT", rf"{B}загран(?:ичн[а-яё]+{S})?паспорт[а-яё]*{_}[:№—–-]*{_}(\d{{2}}[ ]?№?[ ]?\d{{7}})(?!\d)", "i", ""),
+    ("phrases", "PASSPORT", rf"{B}сери[яи]{_}:?{_}(\d{{2}}[ ]?\d{{2}},?[ ]?(?:№|номер|n)?[ ]?:?[ ]?\d{{6}})(?!\d)", "i", ""),
+    ("phrases", "DATE_OF_BIRTH", rf"{B}(?:born(?:{S}on)?|birth{_}date|date{S}of{S}birth|birthday|dob|день{S}рождения|дата{S}рождения){_}(?:is|was|[:=—–-])?{_}({DATE}){E}", "i", ""),
+    ("phrases", "DATE_OF_BIRTH", rf"(?<![\d.])(\d{{1,2}}\.\d{{1,2}}\.\d{{4}}){_}(?:г\.?{_}р\.?|года{S}рождения)", "i", ""),
+    ("people", "PERSON", rf"{B}[Mm]y{S}name{S}is{S}([a-z]{{2,}}(?:[ -][a-z]{{2,}}){{1,2}}){_}(?=[.,!\n]|$)", "", "lowname"),
+    ("people", "PERSON", rf"{B}(?:[Pp]atient|customer|client|employee|tenant|applicant|candidate|colleague|coworker|neighbou?r|husband|wife|boyfriend|girlfriend|doctor|lawyer){S}({N2}){NE}(?!{S}[A-ZА-ЯЁ])", "", "person"),
+    ("people", "PERSON", rf"{B}(?:ФИО|[Пп]ациент[а-яё]*|[Кк]лиент[а-яё]*|[Сс]отрудни[а-яё]+|[Кк]оллег[а-яё]+|[Вв]рач[а-яё]*){S}({RU}{S}{RU}(?:{S}{RU})?){NE}", "", "person"),
+    ("postcode", "ADDRESS", rf"{B}(\d{{1,5}}[A-Za-z]?{S}(?:[A-Z][a-z]+\.?{S}){{1,4}}(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Court|Ct|Way|Place|Pl|Terrace|Parkway|Pkwy|Square|Sq){E}\.?(?:,?{S}(?:Apt|Apartment|Suite|Ste|Unit|Flat|Floor|#)\.?{_}#?[A-Za-z0-9-]{{1,6}})?)", "", ""),
+    ("postcode", "ADDRESS", rf"{B}((?:[A-ZÄÖÜ][a-zäöüß]+[ -])?[A-ZÄÖÜ][a-zäöüß]*(?:straße|strasse|str\.|platz|allee|gasse){S}\d{{1,4}}[a-z]?(?:,{_}\d{{4,5}}{S}[A-ZÄÖÜ][a-zäöüß]+)?)(?![0-9])", "", ""),
+    ("postcode", "ADDRESS", rf"{B}(\d{{1,4}}(?:{S}bis)?,?{S}(?:rue|avenue|boulevard|chemin|impasse|quai|allée){S}(?:(?:de|du|des|la|le|les){S}|l['’]|d['’]){{0,3}}[A-ZÀ-Þ][A-Za-zÀ-ɏ-]+(?:{S}[A-ZÀ-Þ][A-Za-zÀ-ɏ-]+){{0,2}})", "", ""),
+    ("postcode", "ADDRESS", rf"{B}((?:Calle|Avenida|Via|Viale|Piazza|Corso|Rua|Plaza){S}(?:(?:de|del|della|di|da|la|las|los){S}){{0,2}}[A-ZÀ-Þ][A-Za-zÀ-ɏ]+(?:{S}[A-ZÀ-Þ][A-Za-zÀ-ɏ]+){{0,2}},?{S}\d{{1,4}})(?!\d)", "", ""),
+    ("postcode", "ADDRESS", rf"{B}(?:(?:home|mailing|billing|shipping|delivery|street|postal|residential){S})?address(?:{S}is)?{COLON}([^\n;|<>{{}}\"]{{6,120}}[^\s;|<>{{}}\".,])", "i", "addr"),
+    ("postcode", "ADDRESS", rf"{B}адрес(?:{S}[а-яё]+){{0,2}}{COLON}([^\n;|<>{{}}\"]{{6,120}}[^\s;|<>{{}}\".,])", "i", "addr"),
+    ("phrases", "PASSWORD", rf"{B}(?:pass|pw|psw|пасс){_}[:=]{_}([^\s\"'`,;]{{4,64}})", "i", "pw"),
+    ("phrases", "PASSWORD", rf"{B}(?:password|passcode|pin|пароль|пин-?код){S}(?:for|to|of|от|для|к|на){S}[^.:;\n\"]{{1,40}}?(?:{S}is{S}|{COLON})[\"'`«]?([^\s\"'`,;»]{{4,64}})", "i", "pw"),
+    ("phrases", "PASSWORD", rf"{B}(?:passphrase|кодовая{S}фраза){IS}([a-zа-яё]+(?:[ -][a-zа-яё]+){{2,11}}){_}(?=[.,\n]|$)", "i", "phrase"),
+    ("phrases", "URL_CREDENTIALS", r"(?<![A-Za-z0-9-])(?:-u|--user)[ =][\"']?((?!allow:|deny:)[A-Za-z][^\s:\"'<>{}]{1,60}:[^\s\"'<>{}]{3,100})", "", ""),
+    ("phrases", "PASSWORD", rf"{B}(?:login|user(?:name)?|логин){_}[/&+]{_}(?:password|pass|pwd|пароль){_}[:=—–-]{_}([^\s/,;]{{2,64}}{_}[/,;]?{_}[^\s,;]{{4,64}})", "i", ""),
+    ("phrases", "SECRET", rf"{B}authorization{_}[:=]{_}[\"']?basic{S}([A-Za-z0-9+/]{{8,}}={{0,2}})", "i", ""),
+    ("phrases", "SECRET", rf"{B}cookie{_}:[^\n]{{0,300}}?(?:sess(?:ion)?(?:_?id)?|sid|auth|token|jwt|phpsessid|jsessionid)=([^;\s\"']{{8,}})", "i", ""),
+    ("phrases", "SECRET", rf"{B}(?:api{_}[_-]?key|(?:access|auth|bot|api|secret|bearer){S}token|access{S}key|secret{S}key|токен[а-яё]*|(?:api[ -]?|секретный{S}|приватный{S})?ключ[а-яё]*){S}?(?:is{S}|[:=—–-]{_})?[\"'`]?([A-Za-z0-9][A-Za-z0-9_.+/=-]{{7,200}})", "i", "mixed"),
+    ("phrases", "SECRET", rf"{B}(?:licen[cs]e|product|activation|serial|software|windows){S}key{IS}([A-Z0-9]{{4,8}}(?:-[A-Z0-9]{{4,8}}){{2,7}}){E}", "i", "d1"),
+    ("phrases", "SECRET_CODE", rf"{B}(?:(?:launch|access|verification|confirmation|security|activation|door|gate|alarm|one-time|login|sms|2fa|entry|unlock|lock){S}code|(?:your|my){S}code|otp|код{S}(?:подтверждения|доступа|двери|домофона|от{S}[а-яё]+|из{S}(?:смс|sms))|(?:ваш|мой){S}код){_}(?:is|[:=—–-])?{_}[\"'`]?(\d{{4,8}})(?![\d.]\d|\d)", "i", ""),
+    ("companies", "ORGANIZATION", rf"{B}(?:[Кк]омпани[а-яё]+|[Фф]ирм[а-яё]+|[Оо]рганизаци[а-яё]+){S}[«\"“]?({RU}(?:{S}{RU}){{0,2}}){NE}", "", "person"),
+    ("salary", "SALARY", rf"{B}(?:earn(?:s|ing|ed)?|(?:get|gets|am|is|are){S}paid|зарабатыва[а-яё]+|получа(?:ю|ет|ем)){S}{AMOUNT}(?={_}(?:/|a{S}|an{S}|per{S}|в{S})(?:year|yr|month|mo|week|hour|hr|annum|год|месяц|час|неделю))", "i", "d3"),
+    ("salary", "SALARY", rf"{B}(?:bonus|commission{S}payout|severance|pension|премия|пенсия){_}(?:is|of|[:=—–-]){_}{AMOUNT}", "i", "d3"),
+    ("health", "BLOOD_TYPE", rf"{B}(?:blood{S}(?:type|group)|групп[аы]{S}крови){IS}((?:AB|A|B|O|0)[ ]?(?:[+−-]|pos(?:itive)?|neg(?:ative)?|Rh[+−-])|[IV1-4]{{1,3}}[ ]?(?:\([0ABАВO]+\))?[ ]?(?:[+−-]|Rh[+−-]))", "i", ""),
+    ("health", "DIAGNOSIS", rf"{B}(?:diagnos(?:is|ed{S}with)|suffers?{S}from|suffering{S}from|treated{S}for|have|has|had|страда[а-яё]+|боле[а-яё]+){IS}((?:(?:type{S}[12]|chronic|severe|mild|acute|stage{S}[1-4IV]+|breast|lung|skin|major|clinical|bipolar|anxiety|eating){S}){{0,2}}(?:diabetes|hypertension|asthma|cancer|depression|epilepsy|hiv(?:/aids)?|aids|hepatitis(?:{S}[a-e])?|leuk(?:a)?emia|schizophrenia|arthritis|migraines?|alzheimer['’]?s(?:{S}disease)?|parkinson['’]?s(?:{S}disease)?|multiple{S}sclerosis|adhd|autism|ptsd|tuberculosis|covid(?:-19)?|disorder|lupus|диабет[а-яё]*|астм[а-яё]+|гипертони[а-яё]+|депресси[а-яё]+|эпилепси[а-яё]+|гепатит[а-яё]*|туберкул[её]з[а-яё]*|онкологи[а-яё]+|рак(?:ом)?|вич)){E}", "i", ""),
+    ("people", "PERSON", rf"{B}(?=({N2}){NE})".replace(S, "[ ]"), "", "known"),
+    ("people", "PERSON", rf"{B}(?=({RU}{S}{RU}(?:{S}{RU})?){NE})".replace(S, "[ ]"), "", "known"),
+    ("people", "PERSON", rf"{B}(?:(?:spoke|speak|speaking|talk|talked|talking|met|meet|meeting|call|lunch|dinner|interview|chat|appointment|contract|agreement|married{S}to|engaged{S}to|lives?|living){S}(?:with{S})?|(?:[Ss]igned|[Ww]ritten|[Ss]ent|[Aa]pproved|[Pp]repared|[Ss]ubmitted|[Rr]eviewed|requested|reported|witnessed|paid|owned|managed|created){S}by{S}|on{S}behalf{S}of{S})({N2}){NE}", "", "person"),
+    ("phrases", "PHONE", rf"{B}(?:my|his|her|their|our){S}(?:new{S}|work{S}|home{S})?(?:phone|cell|mobile|whatsapp)(?:{S}is|{_}:){S}?(\+?[(\d][\d ()-]{{5,18}}\d)(?![\d.]\d|\d)", "i", "d7"),
+    ("bank", "ACCOUNT_NUMBER", rf"{B}(?:bank|savings|checking|current){S}account(?:{NO})?(?:{S}is|{_}:)?{S}(\d[\d -]{{5,22}}\d)(?![\d-])", "i", ""),
+    ("bank", "BANK_CODE", rf"{B}(?:BIC|SWIFT)(?:{S}code)?{S}([A-Z]{{6}}[A-Z0-9]{{2}}(?:[A-Z0-9]{{3}})?){E}", "", ""),
+    ("phrases", "PHONE", rf"{B}(?:call|text|ring|reach|phone|contact|whatsapp|message){S}[A-ZА-ЯЁ][a-zа-яё]+(?:{S}[A-ZА-ЯЁ][a-zа-яё]+)?{S}(?:at|on){S}(\+?[(\d][\d ()-]{{5,18}}\d)(?![\d.]\d|\d)", "", "d7"),
+    ("postcode", "ADDRESS", rf"{B}(?:live[sd]?|living|stay(?:s|ing)?|moved|located|deliver(?:ed)?|ship(?:ped)?){S}(?:at|to){S}(\d{{1,5}}[A-Za-z]?{S}[A-Z][a-z]+(?:{S}[A-Z][a-z]+){{0,3}}(?:,{S}[A-Z][a-z]+(?:{S}[A-Z][a-z]+)?){{0,2}}(?:{S}[A-Z0-9]{{2,4}}(?:{S}[A-Z0-9]{{3,5}})?)?){E}", "", ""),
+    ("phrases", "USERNAME", rf"{B}user{_}:{_}([A-Za-z][A-Za-z0-9._-]{{1,40}}\d){E}", "i", ""),
+    ("phrases", "MEDICATION", rf"{B}(?:prescribed|allerg(?:ic{S}to|y{S}to)|allergies{_}:|аллерги[а-яё]+{S}на|прописал[а-яё]*){S}((?!the|a|an|any|some|this|that|it|for|by|to|him|her|me|them|us|and|in|on)[a-zа-яё]{{4,30}}){E}", "i", ""),
+    ("phrases", "MEDICATION", rf"{B}(?:take|takes|taking|took|on|using|uses|prescribed|принима[а-яё]+|пь[юе][а-яё]*){S}(?:\d+{_}mg{S}(?:of{S})?)?({MEDS}){E}", "i", ""),
+    ("phrases", "MEDICATION", rf"{B}({MEDS}){S}\d+(?:\.\d+)?{_}(?:mg|mcg|ml|мг){E}", "i", ""),
+    ("salary", "SALARY", rf"{B}(?:makes?|making|made){S}{AMOUNT}(?={_}(?:/|a{S}|an{S}|per{S})(?:year|yr|month|mo|week|hour|hr|annum))", "i", "d3"),
+    ("salary", "AMOUNT", rf"{B}(?:net{S}worth|(?:account{S}|bank{S}|card{S}|current{S})balance|my{S}(?:savings|debt|mortgage|loan|rent|balance)|баланс{S}(?:карты|сч[её]та)){_}(?:is|are|of|[:=—–-]){_}{AMOUNT}", "i", "d3"),
+    ("phrases", "GPS_LOCATION", rf"{B}(?:at|near|location|position|coordinates?|meet|place|координаты|точка|находится){_}:?{_}(-?\d{{1,2}}\.\d{{4,}},{_}-?\d{{1,3}}\.\d{{4,}})(?!\d)", "i", ""),
+    ("phrases", "MEDICAL_ID", rf"{B}(?:insurance|policy|полис[а-яё]*){S}(?:policy{S}|number{S}|no\.?{S}|№{_})?((?=[A-Z0-9-]*\d{{4}})[A-Z]{{1,5}}-?[A-Z0-9-]{{4,20}}){E}", "", ""),
 ]
 DETECTOR_NAMES = list(dict.fromkeys(r[0] for r in RULES))
 
 # Capitalised words that aren't names: any of them in a "name" rejects it.
 NOT_NAMES = """
+llc ltd limited inc corp corporation gmbh holdings plc bank university hospital
 account accounts address admin administrator agent ai all and android anyone api april august automatic billing bot bug
 business card center centre claude client clients colleague colleagues comma community company contact contacts
 copilot customer customers data date day december default department desk developer developers director email emails
@@ -142,6 +199,54 @@ windows world yes you your mr mrs ms miss mx dr prof professor sir madame
 NOT_ORGS = """adobe amazon anthropic apple atlassian canonical cloudflare docker facebook free gitlab github google
 hashicorp ibm intel jetbrains meta microsoft mozilla mysql netflix nvidia openai oracle redis red samsung slack sony
 stripe sun the twitter vercel yandex copyright""".split()
+# Common first names: followed by another capitalised word they are somebody's name, whatever the sentence.
+FIRST_NAMES = """James John Robert Michael William David Richard Joseph Thomas Charles Christopher Daniel Matthew Anthony Donald Steven Paul
+Andrew Joshua Kenneth Kevin Brian George Edward Ronald Timothy Jason Jeffrey Ryan Jacob Gary Nicholas Eric Jonathan Stephen
+Larry Justin Scott Brandon Benjamin Samuel Gregory Frank Alexander Raymond Patrick Jack Dennis Jerry Tyler Aaron Jose Adam
+Henry Nathan Douglas Zachary Peter Kyle Walter Ethan Jeremy Harold Keith Roger Noah Gerald Carl Terry Sean Arthur Lawrence
+Jesse Dylan Bryan Joe Albert Willie Gabriel Bruce Logan Alan Juan Wayne Roy Ralph Randy Eugene Vincent Russell Elijah Louis
+Bobby Philip Johnny Oliver Liam Mason Lucas Oscar Leo Theo Simon Martin Colin Graham Stuart Neil Ian Nigel Trevor Duncan Hugh
+Derek Craig Marcus Tom Tim Jim Bob Ben Sam Dan Dave Mike Steve Chris Matt Nick Alex Tony Greg Jeff Fred Ted Ed Andy Harry
+Charlie Alfie Mary Patricia Jennifer Linda Elizabeth Barbara Susan Jessica Sarah Karen Lisa Nancy Betty Sandra Margaret Ashley
+Kimberly Emily Donna Michelle Carol Amanda Melissa Deborah Stephanie Rebecca Sharon Laura Cynthia Dorothy Amy Kathleen Angela
+Shirley Emma Brenda Pamela Nicole Anna Samantha Katherine Christine Debra Rachel Carolyn Janet Maria Olivia Heather Helen
+Catherine Diane Julie Joyce Evelyn Joan Christina Kelly Lauren Judith Megan Andrea Cheryl Hannah Jacqueline Martha Gloria
+Teresa Ann Sara Kathryn Janice Jean Alice Madeleine Julia Judy Sophia Denise Amber Marilyn Danielle Theresa Diana Brittany
+Natalie Isabella Charlotte Kayla Alexis Lori Jane Kate Katie Lucy Sophie Chloe Ella Mia Zoe Claire Eleanor Fiona Gemma Harriet
+Imogen Isabel Jasmine Jenny Lily Molly Naomi Nina Nora Penelope Polly Rosie Sally Tina Vanessa Vera Wendy Yvonne Abigail
+Beatrice Bridget Caroline Daisy Ellen Esther Eva Audrey Hans Klaus Jürgen Wolfgang Günter Dieter Uwe Stefan Andreas Matthias
+Markus Sebastian Florian Lukas Felix Jonas Ingrid Ursula Monika Petra Sabine Heike Anke Birgit Katrin Greta Pierre Jacques
+François Philippe Michel Laurent Nicolas Antoine Julien Olivier Camille Élodie Chantal Isabelle Sylvie Nathalie Amélie Carlos
+Miguel Luis Javier Antonio Francisco Manuel Pedro Pablo Diego Alejandro Fernando Rafael Sergio Ricardo Eduardo Jorge Raúl
+Andrés Carmen Lucía Sofía Elena Pilar Rosa Marta Paula Cristina Mario Giovanni Giuseppe Marco Luca Francesco Alessandro Andrea
+Matteo Lorenzo Paolo Stefano Giulia Chiara Francesca Valentina Alessia João Joao Tiago Bruno Gustavo Beatriz Mariana Lars Sven
+Erik Anders Nils Magnus Björn Astrid Freya Jan Piotr Krzysztof Tomasz Marek Paweł Agnieszka Katarzyna Małgorzata Mohammed
+Muhammad Mohamed Ahmed Ali Omar Hassan Hussein Ibrahim Khalid Yusuf Fatima Aisha Zainab Layla Amina Priya Rahul Amit Raj
+Sanjay Vijay Anil Sunita Anjali Deepak Ravi Arjun Neha Pooja Wei Hiroshi Kenji Takashi Yuki Sakura Haruto Yoko Nguyen Minh
+Mehmet Mustafa Ayşe Emre Ivan Dmitry Dmitri Sergey Sergei Alexey Alexei Andrey Andrei Mikhail Nikolay Nikolai Vladimir Pavel
+Oleg Igor Yuri Boris Anton Maxim Maksim Artem Denis Roman Viktor Evgeny Kirill Ilya Konstantin Ekaterina Olga Tatiana Natalia
+Irina Svetlana Marina Ludmila Galina Anastasia Daria Oksana Yulia Ksenia Polina Alina Иван Дмитрий Сергей Алексей Андрей
+Михаил Николай Владимир Павел Олег Игорь Юрий Борис Антон Максим Артём Артем Денис Роман Виктор Евгений Кирилл Илья Константин
+Александр Василий Пётр Петр Григорий Степан Фёдор Федор Никита Егор Матвей Тимофей Руслан Тимур Вадим Виталий Станислав
+Вячеслав Ярослав Анатолий Геннадий Валерий Леонид Эдуард Марат Ринат Анна Мария Екатерина Ольга Татьяна Наталья Наталия Ирина
+Светлана Марина Людмила Галина Анастасия Дарья Оксана Юлия Ксения Полина Алина Елена Надежда Любовь Валентина Нина Тамара Зоя
+Раиса Алла Инна Жанна Лариса Евгения Виктория Вероника Кристина Диана Софья София Алиса Елизавета Маргарита Арина Ульяна
+Варвара Милана Айгуль Гульнара""".split()
+# Words of a heading or a title, never part of a person's name.
+NOT_PEOPLE = """account all and any anyone area bank board branch centre center client clients committee company contact corp
+customer customers data department dept desk director division email employee employees engineer engineering finance general
+group head human inc info internal job lead limited llc ltd manager marketing member n/a na name new no none number office
+officer operations owner partner people person phone planner product project public record region regional resources role
+sales senior service services software specialist staff status street support system systems tba tbd team teams technical test
+title total unit unknown user users vacant vice warehouse yes
+вакансия группа да департамент директор должность имя инженер итого клиент команда компания контакт менеджер нет общий отдел
+поддержка руководитель служба сотрудник специалист телефон филиал
+handbook side success general center resource resources list report records rights relations portal page form""".split()
+# Ordinary words that show a phrase is a sentence, not a name or a passphrase.
+NOT_WORDS = """a about above already also always an and are as at be been below but by can case correct currently empty entered
+expired field for from has have hidden here if in incorrect invalid is it its just long longer misspelled missing must my
+never not now of on only optional or please required requires should shown so stored that the their then there this to too
+used using very was we were what when where which while will with wrong you your и в на не это для что как""".split()
 NOT_SOCIAL = """share intent home login signup explore search hashtag privacy terms help settings about jobs reel
 reels story stories watch groups events pages joinchat sharer sharer.php plugins tr policies legal feed the and are
 api bot app client server sdk integration support channel group token none null true false username handle name host user""".split()
@@ -178,7 +283,13 @@ def _btc(v: str) -> bool:
     return v.startswith("bc1") and _digits(v) > 2 or bool(re.search("[a-z]", v) and re.search("[A-Z]", v) and _digits(v) > 2)
 
 
-_NN, _NO, _NS = set(NOT_NAMES), set(NOT_ORGS), set(NOT_SOCIAL)
+# After a first name these make a place, a brand or a thing, not a surname.
+AFTER_FIRST = """Street Avenue Road Lane Square Park Bridge Airport University College School Church Hospital Museum Library
+River Lake Island Bay Beach Hill Mountain Valley City County Cup Prize Award Day Hotel Cathedral Theorem Law Method
+Is Was Are Has Have Had Will Would Can Could Should Did Does Do And Or But The If When Then How What Why Please Hello
+Daniels Deere Vuitton Beam Bond Potter Christ Newton Einstein Shakespeare Кремль Улица Проспект Площадь""".split()
+_FN, _AF = set(FIRST_NAMES), set(AFTER_FIRST)
+_NN, _NO, _NS, _NP, _NW = set(NOT_NAMES), set(NOT_ORGS), set(NOT_SOCIAL), set(NOT_PEOPLE), set(NOT_WORDS)
 CHECKS = {
     "": lambda v: True,
     "name": _name,
@@ -190,6 +301,16 @@ CHECKS = {
     "d1": lambda v: _digits(v) >= 1, "d2": lambda v: _digits(v) >= 2, "d3": lambda v: _digits(v) >= 3,
     "d4": lambda v: _digits(v) >= 4, "d5": lambda v: _digits(v) >= 5, "d6": lambda v: 6 <= _digits(v) <= 15,
     "d7": lambda v: _digits(v) >= 7, "d11": lambda v: _digits(v) == 11,
+    "person": lambda v: _name(v) and not any(w in _NP for w in v.lower().split()),
+    "known": lambda v: re.split(r"\s+", v)[0] in _FN and CHECKS["person"](v) and not any(w in _AF for w in re.split(r"\s+", v)[1:]),
+    "lowname": lambda v: not any(w in _NN or w in _NP or w in _NW for w in re.split("[ -]", v)),
+    # an address has a number and a capitalised word, and isn't a web, IP or memory address
+    "addr": lambda v: bool(re.search("(?<![A-Za-z])[0-9]", v) and re.search("[A-ZА-ЯЁÀ-Þ][a-zа-яёß-ɏ]", v)
+                           and not re.search(r"//|@|^0x|^\d+[.:]\d|[=()$]|# ", v)),
+    "handle": lambda v: v.startswith("@") or bool(re.search(r"[0-9_.]", v)),
+    "pw": lambda v: ":" not in (v[0], v[-1]) and bool(re.search("[A-Za-zА-Яа-яЁё]", v) and re.search("[^A-Za-zА-Яа-яЁё_.-]", v)) and not re.search(r"[()\[\]{}<>$]", v),
+    "phrase": lambda v: not any(w in _NW for w in v.lower().split()),
+    "mixed": lambda v: _digits(v) >= 3 and bool(re.search("[A-Za-z]", v)),
     "d4k": lambda v: _digits(v) >= 4 or bool(re.search(r"(?:k|тыс|млн)", v, re.I)),
 }
 
@@ -209,18 +330,4 @@ def _detector(name: str):
     return run
 
 
-def _with_tables(name: str, people: bool):
-    rules = _detector(name)
-
-    def run(text: str) -> Iterator[tuple[int, int, str]]:
-        yield from rules(text)
-        for s, e, type_ in tables.find(text):
-            if (type_ == "PERSON") == people and not text.startswith("<<", s):
-                yield s, e, type_
-
-    return run
-
-
 MORE_DETECTORS = {name: _detector(name) for name in DETECTOR_NAMES}
-MORE_DETECTORS["people"] = _with_tables("people", True)
-MORE_DETECTORS["documents"] = _with_tables("documents", False)

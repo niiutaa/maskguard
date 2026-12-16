@@ -255,23 +255,29 @@ FILES_NOTE = ("Files attached with @ go to Claude without any masking, so maskgu
 PASTE_TAG = re.compile(r'\n*^[ \t]*</?pasted_content id="[0-9a-fA-F]{1,16}">[ \t]*$\n?', re.M)
 
 
-# It also puts notes of its own in front of some prompts, such as the first one of a session without a folder.
+# It also puts notes of its own in front of some prompts: the first one of a session without a folder, or the
+# report of another session. The user neither wrote them nor can edit them.
 APP_NOTE = re.compile(r"\s*<system-reminder>\n.*?\n</system-reminder>[ \t]*(?:\n\s*|$)", re.S)
 
 
 def without_app_text(text: str) -> str:
-    """The prompt as the user wrote it. A note in which something was masked stays, so the user sees where it was."""
+    """The prompt as the user wrote it."""
     if PASTE_TAG.search(text):
         text = PASTE_TAG.sub("\n", text).strip("\n")
     while True:
         m = APP_NOTE.match(text)
-        if not m or PH_ANY.search(m.group()) or not text[m.end():].strip():
+        if not m or not text[m.end():].strip():
             return text
         text = text[m.end():]
 
 
+APP_NOTE_HIDDEN = ("The Claude app adds a note of its own to this message, and {} hidden value{} only there, not in your text.\n"
+                   "The note was left out, so what is ready to send is exactly what you wrote.")
+
+
 def blocked_prompt_message(masked: str, items: list[dict], copied: bool, files: list[str] = ()) -> str:
     n = _count(items)
+    noted = _count([it for it in items if it["placeholder"] not in masked])
     shown = marked(masked) if copied else masked  # if they must copy it from here, keep it clean
     how = "already on your clipboard: press ⌘V, then Enter" if copied else "copy it, paste it and press Enter"
     return "\n".join([
@@ -283,6 +289,7 @@ def blocked_prompt_message(masked: str, items: list[dict], copied: bool, files: 
         "    " + shown.replace("\n", "\n    "),
         "",
         *([FILES_NOTE.format(", ".join(files)), ""] if files else []),
+        *([APP_NOTE_HIDDEN.format(noted, " was" if noted == 1 else "s were"), ""] if noted else []),
         *(["Hidden from Claude:", *_rows(items), ""] if items else []),
         "Claude's reply will show you the real values.",
         "Wrongly hidden?  /maskguard:allow \"text\"   ·   Missed one?  /maskguard:add-term \"text\"",

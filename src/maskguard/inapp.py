@@ -308,6 +308,9 @@ class Handler(socketserver.StreamRequestHandler):
 FENCE_RE = re.compile(r"^((?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*)(`{3,}(?!.*`)|~{3,})")
 INLINE_CODE_RE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.S)
 NO_MARK_BEFORE = set(":/=(<[@\\")  # bold only: "**" next to these may show as stars
+_PH = re.sub(r"\((?!\?)", "(?:", ph.TOLERANT_RE.pattern)  # the placeholder pattern without groups
+# [text](address) and bare web addresses: markup inside would break them, so the whole link is underlined
+LINK_RE = re.compile(rf"!?\[[^\[\]\n]*\]\((?:{_PH}|[^()\s])*\)|(?:https?://|mailto:|tel:)(?:{_PH}|[^\s<>()\[\]\"'`|])+")
 IN_LINK_RE = re.compile(r"\]\(<?[^\s)]*$|(?:https?://|mailto:|tel:)\S*$|<[A-Za-z/][^<>]*$")  # markup here would break the link
 MARKDOWN_RE = re.compile(r"[\\`*~\[\]<>&|]|(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])")
 
@@ -335,7 +338,25 @@ def _reveal_marked(vault: Vault, text: str, style: str) -> str:
                 and before not in NO_MARK_BEFORE and not before.isalnum())
         return f"**{v}**" if safe else v
 
-    return ph.TOLERANT_RE.sub(repl, text)
+    if style != "underline":
+        return ph.TOLERANT_RE.sub(repl, text)
+    out, last = [], 0
+    for link in LINK_RE.finditer(text):
+        shown = vault.unmask(link.group())
+        if shown == link.group() or link.group().startswith("!"):
+            continue
+        out += [_reveal_text(text, last, link.start(), repl), f"<u>{shown}</u>"]
+        last = link.end()
+    return "".join(out) + _reveal_text(text, last, len(text), repl)
+
+
+def _reveal_text(text: str, start: int, end: int, repl) -> str:
+    """text[start:end] with its placeholders replaced; repl still sees what stands before them."""
+    out, last = [], start
+    for m in ph.TOLERANT_RE.finditer(text, start, end):
+        out += [text[last:m.start()], repl(m)]
+        last = m.end()
+    return "".join(out) + text[last:end]
 
 
 def _reveal_inline_code(vault: Vault, code: re.Match, style: str) -> str:

@@ -448,7 +448,9 @@ CRED_STOP = {"required", "optional", "field", "fields", "page", "screen", "form"
              "below", "above", "same", "from", "with", "without", "for", "and", "the", "your", "my", "our", "this",
              "that", "button", "link", "attempt", "attempts", "failed", "fails", "details", "credentials", "hash",
              "hashes", "length", "strength", "protected", "token", "tokens", "null", "none", "true", "false",
-             "undefined", "string", "changeme", "completely", "only", "and/or", "via", "using", "into", "flow"}
+             "undefined", "string", "changeme", "completely", "only", "and/or", "via", "using", "into", "flow",
+             "str", "int", "integer", "bool", "boolean", "bytes", "float", "number", "object", "any", "unknown", "never",
+             "void", "char", "varchar", "text"}  # types in code
 
 
 def labelled(t: str) -> Iterator[Hit]:

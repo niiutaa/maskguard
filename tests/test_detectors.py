@@ -27,7 +27,7 @@ POSITIVE = [
     ("k sk-ant-api03-AbCdEfGhIjKlMnOpQrStUv", "sk-ant-api03-AbCdEfGhIjKlMnOpQrStUv", "API_KEY"),
     ('password = "s3cr3t!pass"', "s3cr3t!pass", "SECRET"),
     ("Authorization: Bearer abcDEF123456ghiJKL789", "abcDEF123456ghiJKL789", "SECRET"),
-    ("lives at 221 Baker Street, London", "221 Baker Street", "ADDRESS"),
+    ("lives at 221 Baker Street, London", "221 Baker Street, London", "ADDRESS"),
     ("blob aZ3kQ9xP2mR7tW1vB8nL4cY6hJ0sD5fG end", "aZ3kQ9xP2mR7tW1vB8nL4cY6hJ0sD5fG", "SECRET"),
 ]
 
@@ -55,8 +55,8 @@ NEGATIVE = [
     "version 1.2.3 and 10.0.19045",
     "localhost 127.0.0.1 and 0.0.0.0",
     "date 2024-01-15 time 12:30:45",
-    "card 4111 1111 1111 1112",  # Luhn fails
-    "ssn 000-12-3456 and 666-12-3456",
+    "total 4111 1111 1111 1112",  # Luhn fails
+    "part 000-12-3456 and 666-12-3456",
     "std::vector<int> v; a::b::c",
     "password = get_password()",
     "token: process.env.TOKEN",

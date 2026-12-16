@@ -53,6 +53,8 @@ service_keys = true    # keys of SendGrid, Telegram bots, Twilio, DigitalOcean, 
 hostnames = true       # db-01.corp.internal
 entropy = true
 dictionary = true
+phrases = true          # more ways to say it: "call me at …", "my name is jane roe", "password for … is …", jane [at] example [dot] com
+fields = true           # values whose field or column name is private: "ssn": …, DB_PASS=…, <dob>…</dob>, a "salary" column
 known = true            # re-mask values already in the vault (keeps placeholders consistent)
 ner = false             # names/orgs/places via spaCy, offline; needs `pip install 'maskguard[ner]'` + model; see README
 

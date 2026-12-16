@@ -12,8 +12,10 @@ from pathlib import Path
 import pytest
 
 from maskguard.config import DEFAULT_ON, Config
-from maskguard.detectors import Engine, more
+from maskguard.detectors import Engine, more, tables
 from maskguard.vault import Vault
+
+from .coverage_cases import CASES
 
 ROOT = Path(__file__).resolve().parents[1]
 # invented keys are put together here so that secret scanners don't report this file
@@ -95,6 +97,32 @@ HIDE = [  # (text, value, type)
 ]
 
 KEEP = [  # nothing private here
+    "try:\n    pass\nexcept ValueError:\n    continue", "'pass',\n'return',\n'continue'", "First pass: determine the type",
+    '{"password": "Enter your password", "username": "Username"}', "password: string; username: string", "def f(password: str, token: str = None)",
+    "login(password=getpass_huge)", "const token = getToken(user);", "token: process.env.TOKEN", "address: A string or integer", "address: 0x7ffde4a1",
+    "my name is not important.", "Customer Success Team", "the address = 1  # sensible", '"name": "Blue Widget", "price": 500', '"status_code": 4471',
+    "error code 4471", "exp: 1700000000", "--username and --password", '"zip": true', "company: string", "docker run -u 1000:1000 x", "passphrase is required for this",
+    'Can you explain how a diagnosis is made and what a condition means here?',
+    'The meeting is at 10 in room 204 and we expect 35 people.',
+    'Write a function that takes a username and password and returns a token.',
+    'Version 3.11.4 was released on 2023-06-06 with 120 fixes.',
+    'make so that the plugin underlines every masked data after the value are replaced in the reply',
+    'What is the difference between account and user tables?',
+    'The address bar shows the page title, and the phone app works.',
+    'Revenue grew 12% to $4.2 million in Q3.',
+    'Our company needs a better logo and a new name.',
+    'Set width: 300px; height: 200px; color: #ff0000;',
+    'Call the function on line 120 and check the code 404 page.',
+    'Order 12 boxes of 500 pens for 45 dollars.',
+    'for key, value in data.items(): print(key, value)',
+    'Please keep the API key in an environment variable.',
+    'I have a question about cancer research funding.',
+    'Расскажи, как получить паспорт и какие документы нужны.',
+    'Адрес страницы изменился, поэтому ссылка не работает.',
+    'Our team has 5 engineers: two in Berlin, three in Paris.',
+    'My name is on the list, right?',
+    'The card has rounded corners and a 2 px border.',
+    "James Bond Street", "Paul Is here", "User: admin", "I take it daily.",
     "Hi Claude, please fix the bug", "Hi Team,", "Dear Customer,", "Здравствуйте, коллеги!", "Best regards,\nSupport",
     "Customer: string", "client = Client(timeout=30)", "Manager: Database Server",
     "v8 100 200 300", "timestamp 1700000000", "8 100 tests", "range 80 to 8080", "sha 89161234567890abcdef",
@@ -145,7 +173,7 @@ def test_odd_input_is_not_slow():
     for seed in seeds:
         text = (seed * 20000)[:20000]
         t = time.time()
-        for fn in more.MORE_DETECTORS.values():
+        for fn in (*more.MORE_DETECTORS.values(), tables.find):
             list(fn(text))
         assert time.time() - t < 3, seed
 
@@ -159,13 +187,13 @@ def test_pad_has_the_same_rules():
 def test_pad_finds_the_same_values(tmp_path):
     html = (ROOT / "pad" / "maskpad.html").read_text("utf-8")
     code = html[html.index("// ---------- validators"):html.index("// ---------- render")]
-    texts = [t for t, *_ in HIDE] + KEEP
+    texts = [t for t, *_ in HIDE] + KEEP + [_parts(c)[0] for _, c in CASES]
     f = tmp_path / "pad.js"
     f.write_text(code + f"\nJSON.stringify({json.dumps(texts)}.map(t => detect(t).map(x => [t.slice(x.s, x.e), x.type])));", "utf-8")
     p = subprocess.run(["osascript", "-l", "JavaScript", str(f)], capture_output=True, text=True, encoding="utf-8")
     assert p.returncode == 0, p.stderr
-    for text, pad in zip(texts, json.loads(p.stdout)):
-        assert [tuple(x) for x in pad] == found(text), text
+    differ = [(text, pad, found(text)) for text, pad in zip(texts, json.loads(p.stdout)) if [tuple(x) for x in pad] != found(text)]
+    assert not differ
 
 
 def test_background_process_restarts_after_an_update_but_never_loses_values(tmp_path):
@@ -196,3 +224,24 @@ def test_background_process_restarts_after_an_update_but_never_loses_values(tmp_
     assert not state.all_saved()  # not written yet
     s.saved_version = s.vault.version
     assert state.all_saved()
+
+
+def _parts(case: str) -> tuple[str, list[tuple[int, int]]]:
+    text, want = "", []
+    for c in case:
+        if c == "\u27e6":
+            want.append((len(text), 0))
+        elif c == "\u27e7":
+            want[-1] = (want[-1][0], len(text))
+        else:
+            text += c
+    return text, want
+
+
+@pytest.mark.parametrize("kind,case", CASES, ids=[f"{k}-{i}" for i, (k, _) in enumerate(CASES)])
+def test_every_kind_in_every_form(kind, case):
+    text, want = _parts(case)
+    spans = Engine(Config(), Vault()).detect(text)
+    seen = "".join(text[i] for a, b in want for i in range(a, b)
+                   if text[i] not in ' ",' and not any(s.start <= i < s.end for s in spans))
+    assert not seen

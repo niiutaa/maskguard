@@ -28,10 +28,13 @@ def block() -> str:
         BEGIN + f"const NOT_NAMES = new Set({js(sorted(set(more.NOT_NAMES)))});",
         f"const NOT_ORGS = new Set({js(sorted(set(more.NOT_ORGS)))});",
         f"const NOT_SOCIAL = new Set({js(sorted(set(more.NOT_SOCIAL)))});",
-        f"const NOT_PEOPLE = new Set({js(sorted(set(tables.NOT_PEOPLE)))});",
+        *(f"const {n} = new Set({js(sorted(set(getattr(m, n))))});" for m, n in (
+            (more, "FIRST_NAMES"), (more, "AFTER_FIRST"), (more, "NOT_PEOPLE"), (more, "NOT_WORDS"), (tables, "NOT_VALUES"), (tables, "CRED_WORDS"), (tables, "WEAK"))),
+        "const FIELDS = [", *(f"  [{js(t)}, new RegExp({js(f'^(?:{p})$')}), {js(c)}]," for t, p, c in tables.FIELDS), "];",
+        f"const FIELD_END = new RegExp({js(tables._ENDS.pattern)});",
         "const TABLE = {", *(f"  {n}: new RegExp({js(f'^(?:{getattr(tables, n)})$')})," for n in (
-            "SINGLE", "PERSON", "BARE", "OTHER", "PERSON_ID", "ANY_ID", "NAME", "ID_VALUE", "DATE", "RULER")),
-        *(f"  {n}: new RegExp({js(getattr(tables, n))})," for n in ("CUSTOMER", "HINT")), "};",
+            "SINGLE", "PERSON", "BARE", "OTHER", "COMPANION", "PERSON_ID", "ANY_ID", "NAME", "ID_VALUE", "DATE", "RULER")),
+        *(f"  {n}: new RegExp({js(getattr(tables, n))})," for n in ("CUSTOMER", "HINT", "NEAR")), "};",
         "const MORE = [", *rows, "];", END])
 
 
