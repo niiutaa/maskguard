@@ -1,5 +1,7 @@
 # maskguard, as a skill
 
+**For ChatGPT or another AI chat** you don't need the skill: on a Mac use the maskguard window ("Only the window" below), on any other computer open the [mask pad](PAD_URL) in your browser.
+
 The whole maskguard plugin in one skill folder: automatic masking in the Claude app's Code tab and in Claude Code, all `/maskguard:` commands, and the Mac window for Claude chat, ChatGPT and other apps. Everything runs on your computer.
 
 **If you already have the maskguard plugin, you don't need this.** Claude Code then uses the plugin and leaves the skill's copy off.
@@ -20,9 +22,9 @@ Then start a new session in the Code tab. Masking is on from the first message, 
 
 **Or let your AI help.** Paste this into ChatGPT, Claude or another AI:
 
-> Help me set up maskguard on my computer, step by step. Follow these instructions: https://raw.githubusercontent.com/niiutaa/maskguard/main/skill-edition/AI-SETUP.md
+> Help me set up maskguard on my computer, step by step. Follow the attached guide.
 
-If it can't open links, attach the file [AI-SETUP.md](AI-SETUP.md). An AI with a terminal on your computer, such as Claude Code or Codex, can install it for you; one that only chats tells you what to do.
+Attach the file [AI-SETUP.md](AI-SETUP.md) to that message, or paste its text (not every AI can open links). An AI with a terminal on your computer, such as Claude Code or Codex, can install it for you; one that only chats tells you what to do.
 
 **Only the window, without Claude Code:** unzip it anywhere and run `python3 maskguard/scripts/install.py window`. Run that again after an update.
 

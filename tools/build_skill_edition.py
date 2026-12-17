@@ -13,6 +13,7 @@ Run from the repository root after tools/build_plugin.py:  python3 tools/build_s
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import zipfile
 from pathlib import Path
@@ -20,6 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "skill-edition"
 SKILL = OUT / "maskguard"
+PAD_URL = re.search(r'^PAD_URL = .*"(https://[^"]+)"', (ROOT / "hooks/guard.py").read_text("utf-8"), re.M).group(1)
 DESCRIPTION = (
     "Hides personal data and secrets from Claude on the user's own computer. Use when the user asks to install, set up, update or remove "
     "maskguard, when text or files contain placeholders in double angle brackets such as EMAIL_1 or PERSON_1001, or when the user asks "
@@ -36,9 +38,9 @@ def main() -> None:
     (SKILL / "SKILL.md").write_text(f"---\nname: maskguard\ndescription: {json.dumps(DESCRIPTION)}\n---\n\n"
                                     + (ROOT / "tools/skill/SKILL.md").read_text("utf-8") + "## " + masked_text, "utf-8")
     for folder in (OUT, SKILL):
-        shutil.copy2(ROOT / "tools/README.skill.md", folder / "README.md")
+        (folder / "README.md").write_text((ROOT / "tools/README.skill.md").read_text("utf-8").replace("PAD_URL", PAD_URL), "utf-8")
     for folder in (OUT, SKILL):  # also outside, where an AI can open it by its link
-        shutil.copy2(ROOT / "tools/skill/AI-SETUP.md", folder / "AI-SETUP.md")
+        (folder / "AI-SETUP.md").write_text((ROOT / "tools/skill/AI-SETUP.md").read_text("utf-8").replace("PAD_URL", PAD_URL), "utf-8")
     shutil.copy2(ROOT / "tools/skill/install.py", SKILL / "scripts/install.py")
 
     shutil.copy2(SKILL / ".claude-plugin/plugin.json", SKILL / "scripts/plugin.json")  # for uploads that drop hidden folders

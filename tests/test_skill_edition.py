@@ -1,5 +1,6 @@
 """skill-edition/ as it is now, before a rebuild: forgetting tools/build_skill_edition.py would ship old code."""
 import json
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -16,10 +17,14 @@ def test_it_is_the_whole_plugin_and_up_to_date():
     assert set(SKILL) - OWN == {n for n in PLUGIN if not n.startswith("skills/")} - OWN
     for name in set(SKILL) - OWN:
         assert SKILL[name].read_bytes() == PLUGIN[name].read_bytes(), name
-    for mine, src in (("scripts/install.py", "tools/skill/install.py"), ("README.md", "tools/README.skill.md"),
-                      ("AI-SETUP.md", "tools/skill/AI-SETUP.md"),
+    for mine, src in (("scripts/install.py", "tools/skill/install.py"),
                       ("scripts/plugin.json", ".claude-plugin/plugin.json")):
         assert SKILL[mine].read_bytes() == (REPO / src).read_bytes(), mine
+    pad = re.search(r'^PAD_URL = .*"(https://[^"]+)"', (REPO / "hooks/guard.py").read_text("utf-8"), re.M).group(1)
+    for mine, src in (("README.md", "tools/README.skill.md"), ("AI-SETUP.md", "tools/skill/AI-SETUP.md")):
+        text = SKILL[mine].read_text("utf-8")
+        assert text == (REPO / src).read_text("utf-8").replace("PAD_URL", pad) and pad in text, mine
+        assert (OUT / mine).read_text("utf-8") == text, mine
 
 
 def test_the_plugins_hooks_are_all_there():
@@ -47,6 +52,7 @@ def test_the_guide_for_ais_names_things_that_exist():
         assert button in guide and f'"{button}"' in window, button
     for button in ("Copy masked text", "2 · Read reply"):
         assert button in guide and f">{button}</button>" in pad, button
+    assert "Read Claude's reply" in guide and "Read Claude's reply" in pad.replace("&#39;", "'").replace("’", "'")
     for what in ("window", "status", "remove"):
         assert f"install.py {what}" in guide and f'"{what}"' in SKILL["scripts/install.py"].read_text("utf-8"), what
 
