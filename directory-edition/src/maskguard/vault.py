@@ -27,6 +27,38 @@ HANDOFF_FIRST = 900_000_000  # values passed to another session: a random number
 APP_SESSION = re.compile(r"local_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
+# Everyday words. After "password:" or "login:" one is still hidden there, but not in every other sentence of the session,
+# which would stop ordinary messages ("the real password is written back" once hid the word "written" everywhere).
+ORDINARY = frozenset("""
+a about above accepted account active added again all allowed already also always an and any app are as asked at available
+back bad be because been before being below better blank blocked both but by can case changed changing checked cleared closed
+compromised copied correct correctly could created currently default deleted different disabled displayed done each easy empty
+enabled encrypted enough entered even exposed expired fake false field filled fine first fixed for found from full generated given
+gone good handled hard has hashed have here hidden however if ignored important in incorrect inside invalid is it its just kept
+known last later leaked left like linked listed local locked logged long lost made managed masked may missing more most must my
+necessary needed never new next no none not nothing now null obvious off ok old on once one online only open optional or other our
+out over passed pasted plain possible present private protected provided public put random read ready real received recorded
+rejected removed replaced required requested reset restored returned right rotated safe same saved secret secure seen sent set
+shared short should shown simple simply skipped so some soon still stolen stored strong submitted such sure taken temporary than
+that the their then there these they this those to together too true typed under unchanged undefined unique unknown unsafe until
+updated used useful useless using valid verified very visible was weak well were what when where which while will with without
+working would written wrong yes yet you your
+admin administrator anonymous client customer demo dev email guest host login name operator owner root server staff string support
+system test tester user username password
+без был была было быть в вам ваш верный вот все всегда введён введен где для ещё еще же за забыт записан и из или изменён изменен
+как когда минуту можно мой на надо не неверный нет но нужен нужна нужно обязателен обязательно он она они от очень пароль по пока пользователь потом при
+просто с скрыт скрыта снова сохранён сохранен тест тот только тоже у уже указан устарел что чтобы это этот
+""".split())
+CODE_WORDS = frozenset("any array bool boolean bytes char date dict false float int integer list none null number object str string true undefined void".split())
+REUSED = frozenset(["PASSWORD", "USERNAME", "SECRET", "SECRET_CODE"])  # types whose value can be an everyday word
+SITE = r"(?<![\w.@-])(?:www\.)?({})\.(?:com|io|org|net|ai|dev|app|co|ru|eu|de|uk|info|shop|cloud|tech)(?![\w-])"
+
+
+def is_everyday(value: str, type_: str | None) -> bool:
+    """Not worth hiding away from its label: "written", "admin"; or "String", taken for a name in code."""
+    return value.lower() in (ORDINARY if type_ in REUSED else CODE_WORDS if type_ == "PERSON" else ())
+
+
 def is_trivial(value: str) -> bool:
     """Never private: bare punctuation, such as a comma, which would garble everything; and the Claude app's own name for a
     session ("local_" and a UUID), which opens nothing, and which the app adds to the user's messages by itself."""
@@ -45,6 +77,9 @@ class Vault:
         self.unknown_hits = 0  # model emitted a placeholder we never minted
         self._known_re: re.Pattern | None = None
         self._known_ver = -1
+        self._names_re: re.Pattern | None = None
+        self._names_ver = -1
+        self.sites: set[str] = set()  # user names that turned out to be a website's public name (agensi, agensi.io)
         self.figures = None  # business mode: figures.Figures
 
     # -- minting -----------------------------------------------------------
@@ -112,12 +147,27 @@ class Vault:
     def items(self) -> list[tuple[str, str]]:
         return sorted(self._by_ph.items())
 
+    def notice_sites(self, text: str) -> None:
+        """A user name of letters only that is also a website in the text is that site's name: public, so hide it only at its label."""
+        with self._lock:
+            if self._names_ver != self.version:
+                names = [v for v in self._by_value if len(v) > 3 and v.isalpha() and v not in self.sites and self.type_of(v) == "USERNAME"]
+                self._names_re = re.compile(SITE.format("|".join(map(re.escape, names))), re.I) if names else None
+                self._names_ver = self.version
+            if self._names_re is None:
+                return
+            found = {m.group(1).lower() for m in self._names_re.finditer(text)}
+            if found:
+                self.sites |= {v for v in self._by_value if v.lower() in found and self.type_of(v) == "USERNAME"}
+                self.version += 1
+
     def known_values_regex(self) -> re.Pattern | None:
         """Regex matching every stored value (longest first, word-bounded)."""
         with self._lock:
             if self._known_ver == self.version:
                 return self._known_re
-            vals = sorted((v for v in self._by_value if not is_trivial(v)), key=len, reverse=True)
+            vals = sorted((v for v in self._by_value if not is_trivial(v) and v not in self.sites
+                           and not is_everyday(v, self.type_of(v))), key=len, reverse=True)
             if not vals:
                 self._known_re = None
             else:
@@ -166,12 +216,15 @@ class Vault:
         """Throwaway copy for dry runs (/preview) so they mint nothing."""
         v = Vault(self._first)
         v._by_value, v._by_ph, v._counters = dict(self._by_value), dict(self._by_ph), Counter(self._counters)
+        v.sites = set(self.sites)
         v.figures = self.figures.clone() if self.figures else None
         return v
 
     # -- persistence -------------------------------------------------------
     def to_json(self) -> bytes:
         d = {"map": self._by_ph, "counters": dict(self._counters)}
+        if self.sites:
+            d["sites"] = sorted(self.sites)
         if self.figures is not None:
             d["figures"] = self.figures.to_json()
         return json.dumps(d).encode()
@@ -183,6 +236,7 @@ class Vault:
                 self._by_ph[p] = v
                 self._by_value[v] = p
             self._counters.update(d.get("counters", {}))
+            self.sites |= set(d.get("sites", ()))
             if "figures" in d:
                 from .figures import Figures
                 self.figures = Figures.from_json(d["figures"])

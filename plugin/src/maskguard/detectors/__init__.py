@@ -8,7 +8,7 @@ from collections import OrderedDict
 
 from .. import placeholder as ph
 from ..config import DETECTORS, Config
-from ..vault import Vault, is_trivial
+from ..vault import CODE_WORDS, Vault, is_trivial
 from . import more, patterns, tables
 from .base import Span, resolve
 
@@ -66,7 +66,8 @@ class Engine:
             if r is not None:
                 out += [Span(m.start(), m.end(), self._lower_terms.get(m.group().lower(), "CUSTOM"), "dictionary")
                         for m in r.finditer(text)]
-        out = [s for s in out if s.source in ("literal", "dictionary") or not is_trivial(text[s.start:s.end])]
+        out = [s for s in out if s.source in ("literal", "dictionary") or not (
+            is_trivial(text[s.start:s.end]) or s.type == "PERSON" and text[s.start:s.end].lower() in CODE_WORDS)]
         self._cache[key] = out
         if len(self._cache) > 4096:
             self._cache.popitem(last=False)
@@ -95,6 +96,7 @@ class Engine:
         if self.ner_applies(kind):
             out += self._ner_spans(text)
         if self.cfg.detectors.get("known", True):
+            self.vault.notice_sites(text)
             r = self.vault.known_values_regex()
             if r is not None:
                 out += [Span(m.start(), m.end(), self.vault.type_of(m.group()) or "CUSTOM", "known")

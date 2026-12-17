@@ -267,3 +267,65 @@ def test_an_id_inside_a_path_is_not_a_secret():
     # random text next to an ID, and keys without one, still count
     for key in (f"Zq7RtB2x/Kp9LmW4v/{U}", "Zq7RtB2xKp9LmW4vNc3YhD8sGf5J"):
         assert [(s, e) for s, e, _ in patterns.entropy(f"key is {key} ok")] == [(7, 7 + len(key))], key
+
+
+# --- everyday words --------------------------------------------------------
+@pytest.fixture
+def engine():
+    from maskguard.config import Config
+    from maskguard.detectors import Engine
+    from maskguard.vault import Vault
+
+    return Engine(Config(), Vault())
+
+
+def hide(engine, text):
+    for s in sorted(engine.detect(text), key=lambda s: -s.start):
+        text = text[:s.start] + engine.vault.placeholder_for(text[s.start:s.end], s.type) + text[s.end:]
+    return text
+
+
+@pytest.mark.parametrize("text", [
+    "if it edits the file, the real password is written back.", "nothing is sent and no login is needed.",
+    "The password is wrong, try again", "your passcode is required here", "пароль — обязательно нужен",
+    "func get(_ e: Element, name: String) -> Any", "surname: False | words: 2",
+])
+def test_a_sentence_about_passwords_hides_nothing(engine, text):
+    assert hide(engine, text) == text
+
+
+@pytest.mark.parametrize("text,value", [
+    ("my password is sunshine", "sunshine"), ("password: written", "written"), ("Password is 'needed'", "needed"),
+    ("the password is admin", "admin"), ("login: jsmith", "jsmith"), ("pwd is Written7", "Written7"), ("пароль: верный", "верный"),
+])
+def test_a_real_password_is_still_hidden_where_it_stands(engine, text, value):
+    assert value not in hide(engine, text)
+
+
+def test_an_everyday_word_is_hidden_only_at_its_label(engine):
+    assert "written" not in hide(engine, "password: written")
+    ask = "could the instructions be written in the skill folder as well?"
+    assert hide(engine, ask) == ask
+    assert "admin" not in hide(engine, "login: admin")
+    assert hide(engine, "open the admin page") == "open the admin page"
+
+
+def test_other_passwords_and_names_are_hidden_everywhere(engine):
+    hide(engine, "my password is sunshine, login: jsmith")
+    out = hide(engine, "jsmith typed sunshine again")
+    assert "jsmith" not in out and "sunshine" not in out
+
+
+def test_a_website_is_not_a_private_user_name(engine):
+    assert "examplesite" not in hide(engine, "username: examplesite")
+    assert "examplesite" not in hide(engine, "ask examplesite about it")
+    assert "www.examplesite.io" in hide(engine, "see https://www.examplesite.io/sell")
+    note = "Linked sessions: examplesite-skill (idle)"
+    assert hide(engine, note) == note
+    # only user names: a password stays hidden, also as a part of an address
+    assert "sunshine" not in hide(engine, "password: sunshine") + hide(engine, "see sunshine.com and sunshine")
+    # and it is remembered with the rest
+    from maskguard.vault import Vault
+    again = Vault()
+    again.load_json(engine.vault.to_json())
+    assert again.sites == {"examplesite"} and again.clone().sites == {"examplesite"}

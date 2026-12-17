@@ -7,6 +7,8 @@ import re
 from collections import Counter
 from collections.abc import Iterator
 
+from ..vault import ORDINARY
+
 Hit = tuple[int, int, str]
 
 # --------------------------------------------------------------------------
@@ -453,6 +455,7 @@ CRED_STOP = {"required", "optional", "field", "fields", "page", "screen", "form"
              "void", "char", "varchar", "text"}  # types in code
 
 
+GENERIC = {"admin", "administrator", "demo", "guest", "root", "test", "tester", "password", "user", "support", "secret"}  # "password is admin": a real one
 # "Login: Acme account", "username field": a service or a part of a page, not somebody's login
 NOT_LOGIN = re.compile(r"[ \t]+(?:accounts?|page|screen|form|button|field|required)\b", re.I)
 # maskguard's own list of hidden values: the Claude app quotes a stopped prompt in its note to the session that started it
@@ -481,6 +484,8 @@ def labelled(t: str) -> Iterator[Hit]:
             continue  # code: password = get_password(), pwd = user_input
         if not (quoted or marked or re.search(r"[^A-Za-zА-Яа-яЁё]", v)):
             continue  # "login page", "password manager": an ordinary word right after the label
+        if not quoted and m.group("sep").strip() != ":" and "=" not in m.group("sep") and v.lower() in ORDINARY and v.lower() not in GENERIC:
+            continue  # "the password is written back", "no login is needed"
         user = m.group("label").lower().replace(" ", "")[:4] in ("user", "logi", "логи", "имяп")
         if user and not quoted and v.isalpha() and NOT_LOGIN.match(t, m.start(4) + len(v)):
             continue

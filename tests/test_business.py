@@ -52,6 +52,11 @@ def amounts(masked):
     return [_parse(x)[0] for x in re.findall(MARK + r"\$([\d.,]*\d)", masked)]
 
 
+def leaks(real, text):
+    """A number counts as a whole: a random amount such as 20.5414 may hold the digits 0.54."""
+    return re.search(rf"(?<![\d.,]){re.escape(real)}(?![\d]|[.,]\d)" if real[0].isdigit() else re.escape(real), text)
+
+
 def test_off_unless_turned_on(home):  # noqa: F811
     assert "$8.42 million" in seen(home, REPORT)
     _, out, _ = prompt(home, "/maskguard:business maybe")
@@ -61,7 +66,7 @@ def test_off_unless_turned_on(home):  # noqa: F811
 def test_a_report_keeps_its_relations_but_not_its_amounts(biz):
     m = seen(biz, REPORT)
     for real in ("8.42", "7.88", "0.54", "1,250,000", "120 000", "arbor", "HARBOR"):
-        assert real not in m
+        assert not leaks(real, m)
     assert "6.9%" in m and "1,284 customers" in m
     a, gap, plan, again = amounts(m)
     assert a == again and abs((a - plan) - gap) < Decimal("0.0001") and abs((a - plan) / plan - Decimal("0.0685")) < Decimal("0.0001")
@@ -94,7 +99,7 @@ def test_tables_and_data_without_a_currency_sign(biz):
     ):
         m = seen(biz, text)
         for x in hidden:
-            assert x not in m, (text, m)
+            assert not leaks(x, m), (text, m)
         for x in kept:
             assert x in m, (text, m)
         assert re.sub(r"</?u>|\\", "", shown(biz, m)) == text
@@ -102,7 +107,7 @@ def test_tables_and_data_without_a_currency_sign(biz):
 
 def test_people_stay_hidden_and_salaries_too(biz):
     m = seen(biz, "Salary: $84,500. Wire $5,200 to " + "pat" + "@corp.example")
-    assert "84,500" not in m and "<<" + "SALARY_1" in m and "<<" + "EMAIL_1" in m and MARK + "$" in m
+    assert not leaks("84,500", m) and "<<" + "SALARY_1" in m and "<<" + "EMAIL_1" in m and MARK + "$" in m
 
 
 def test_code_is_left_alone(biz):
@@ -127,7 +132,7 @@ def test_files_get_real_amounts_or_nothing(biz):
 def test_the_prompt_is_stopped_then_explained_to_claude(biz):
     _, out, _ = prompt(biz, "Is $0.86 million profit good?")
     sent = out["reason"].split("Enter):\n\n    ", 1)[1].split("\n", 1)[0]
-    assert "0.86" not in sent and sent.startswith(f"Is {MARK}$")
+    assert not leaks("0.86", sent) and sent.startswith(f"Is {MARK}$")
     _, out, _ = prompt(biz, sent)
     assert "decision" not in out and MARK in out["hookSpecificOutput"]["additionalContext"]
 
@@ -137,7 +142,7 @@ def test_a_lost_secret_number_blocks(biz):
     _kill_daemon(biz)
     _, out, _ = prompt(biz, "hello")
     assert out["decision"] == "block" and "start a new session" in out["reason"]
-    assert "8.42" not in seen(biz, REPORT)
+    assert not leaks("8.42", seen(biz, REPORT))
     assert "off" in prompt(biz, "/maskguard:business off", sid="other")[1]["reason"]  # other sessions aren't affected
 
 
@@ -180,3 +185,11 @@ def test_company_names_at_the_top_of_a_report():
 def test_works_on_the_systems_python(home):  # noqa: F811
     _, out, _ = run(home, {"hook_event_name": "UserPromptSubmit", "session_id": "s1", "prompt": "/maskguard:business on"}, python=SYSTEM_PY39)
     assert "is on" in out["reason"] and MARK in seen(home, REPORT)
+
+
+def test_differences_and_sums_come_back_exactly():
+    for factor in range(1_370_001, 3_870_000, 9_973):
+        f = Figures()
+        f.factor = Decimal(factor) / 1_000_000
+        a, b = (Decimal(f.disguise(x)) for x in ("8.42", "7.88"))
+        assert (f.real(str(a - b)), f.real(str(a + b))) == ("0.54", "16.3"), factor

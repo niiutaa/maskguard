@@ -178,6 +178,7 @@ DETECTOR_NAMES = list(dict.fromkeys(r[0] for r in RULES))
 
 # Capitalised words that aren't names: any of them in a "name" rejects it.
 NOT_NAMES = """
+array bool boolean dict false float integer none null string true undefined
 llc ltd limited inc corp corporation gmbh holdings plc bank university hospital
 account accounts address admin administrator agent ai all and android anyone api april august automatic billing bot bug
 business card center centre claude client clients colleague colleagues comma community company contact contacts

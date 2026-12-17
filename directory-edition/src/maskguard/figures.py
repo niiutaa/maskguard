@@ -175,7 +175,8 @@ class Figures:
         v = n / self.factor
         places = min(places, self._max_sig - 2 - v.adjusted())
         unit = Decimal(1).scaleb(-places)
-        off = unit * Decimal("0.5") / self.factor + v * Decimal(5).scaleb(-self._max_sig)
+        # a difference carries the rounding of both its amounts, half a unit each
+        off = min(unit / self.factor + v * Decimal(5).scaleb(-self._max_sig), unit * Decimal("0.95"))
         best = places
         for p in range(min(0, places), places):  # 14.60 -> 8.42, 0.9365 -> 0.54
             if v.adjusted() + p >= 1 and abs(v.quantize(Decimal(1).scaleb(-p)) - v) <= off:
