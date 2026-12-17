@@ -37,6 +37,8 @@ def main() -> None:
                                     + (ROOT / "tools/skill/SKILL.md").read_text("utf-8") + "## " + masked_text, "utf-8")
     for folder in (OUT, SKILL):
         shutil.copy2(ROOT / "tools/README.skill.md", folder / "README.md")
+    for folder in (OUT, SKILL):  # also outside, where an AI can open it by its link
+        shutil.copy2(ROOT / "tools/skill/AI-SETUP.md", folder / "AI-SETUP.md")
     shutil.copy2(ROOT / "tools/skill/install.py", SKILL / "scripts/install.py")
 
     shutil.copy2(SKILL / ".claude-plugin/plugin.json", SKILL / "scripts/plugin.json")  # for uploads that drop hidden folders

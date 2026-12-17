@@ -9,7 +9,7 @@ from test_marketplace import PLUGINS, REPO, files  # noqa: E402
 
 OUT = REPO / "skill-edition"
 SKILL, PLUGIN = files(OUT / "maskguard"), files(REPO / "plugin")
-OWN = {"SKILL.md", "README.md", "scripts/install.py", "scripts/plugin.json", "hooks/hooks.json"}
+OWN = {"SKILL.md", "README.md", "AI-SETUP.md", "scripts/install.py", "scripts/plugin.json", "hooks/hooks.json"}
 
 
 def test_it_is_the_whole_plugin_and_up_to_date():
@@ -17,6 +17,7 @@ def test_it_is_the_whole_plugin_and_up_to_date():
     for name in set(SKILL) - OWN:
         assert SKILL[name].read_bytes() == PLUGIN[name].read_bytes(), name
     for mine, src in (("scripts/install.py", "tools/skill/install.py"), ("README.md", "tools/README.skill.md"),
+                      ("AI-SETUP.md", "tools/skill/AI-SETUP.md"),
                       ("scripts/plugin.json", ".claude-plugin/plugin.json")):
         assert SKILL[mine].read_bytes() == (REPO / src).read_bytes(), mine
 
@@ -37,6 +38,17 @@ def test_one_skill_with_fields_an_upload_accepts():
     _, front, _ = SKILL["SKILL.md"].read_text("utf-8").split("---\n", 2)
     name, desc = front.strip().split("\n")
     assert name == "name: maskguard" and len(desc) < 1024 and not set("<>") & set(desc)
+
+
+def test_the_guide_for_ais_names_things_that_exist():
+    guide = SKILL["AI-SETUP.md"].read_text("utf-8")
+    window, pad = (SKILL[n].read_text("utf-8") for n in ("src/maskguard/window.swift", "pad/maskpad.html"))
+    for button in ("Turn it on", "Not now", "Always hide selected"):
+        assert button in guide and f'"{button}"' in window, button
+    for button in ("Copy masked text", "2 · Read reply"):
+        assert button in guide and f">{button}</button>" in pad, button
+    for what in ("window", "status", "remove"):
+        assert f"install.py {what}" in guide and f'"{what}"' in SKILL["scripts/install.py"].read_text("utf-8"), what
 
 
 def test_the_marketplace_does_not_offer_it():

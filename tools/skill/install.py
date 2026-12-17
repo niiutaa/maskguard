@@ -2,6 +2,8 @@
 """Puts the maskguard skill where its hooks run, and installs the Mac window (standard library only; Python 3.9+).
 
   install.py           set up: copy this folder to ~/.claude/skills/maskguard and install the window
+  install.py window    only the window, for ChatGPT and other AIs without Claude Code; also updates it
+  install.py status    what is installed and running
   install.py remove    take both away
   install.py session   run by the skill's SessionStart hook: installs the window once, in the background
 
@@ -23,6 +25,7 @@ HOME = Path(os.environ.get("MASKGUARD_HOME", "~/.maskguard")).expanduser()
 CONFIG = Path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser()
 DEST = CONFIG / "skills" / "maskguard"
 APP = Path(os.environ.get("MASKGUARD_APPS_DIR", "~/Applications")).expanduser() / "maskguard.app"
+WINDOW = APP / "Contents/MacOS/maskguard"  # not there in the simpler app, which is made without Apple's tools
 OFFERED = HOME / "window-offered"  # the window is installed by itself only once: a user who removed it doesn't want it back
 
 
@@ -83,13 +86,38 @@ def copy_skill() -> str:
     return f"The skill is installed in {DEST}. Start a new session in the Code tab: masking is on there from the first message."
 
 
-def add_window() -> str:
+def add_window(update: bool) -> str:
     if sys.platform != "darwin":
-        return "The maskguard window is for Macs only."
+        return "The maskguard window is for Macs only. The mask pad works everywhere: open pad/maskpad.html in a browser."
     first_offer()
-    if APP.exists():  # a new build would lose the user's permission to check messages
+    if WINDOW.exists() and not update:  # a new build would lose the user's permission to check messages
         return "The maskguard window is already installed. /maskguard:window updates it."
-    return guard().window_command([])
+    said = guard().window_command([])
+    # people without Claude Code can't type its commands
+    return said.replace("Then run /maskguard:window again.", "Then run this installation again.")
+
+
+def status() -> str:
+    """For an AI that set this up: facts it can check, so that it needn't guess.  No private values."""
+    def line(good: bool, yes: str, no: str) -> str:
+        return ("OK   " + yes) if good else ("NOT  " + no)
+    if plugin_enabled():
+        out = ["OK   Claude Code masks automatically, with the maskguard plugin"]
+    else:
+        out = [line(is_ours(DEST), "Claude Code masks automatically in new sessions, with this skill",
+                    "installed for Claude Code (needed only there: install.py)")]
+    if sys.platform != "darwin":
+        return "\n".join(out + ["The window is for Macs only. Elsewhere use the mask pad: pad/maskpad.html"])
+    if APP.exists() and not WINDOW.exists():
+        out.append("NOT  the full window, only the simpler app: run xcode-select --install, then install.py window")
+    else:
+        out.append(line(WINDOW.exists(), f"the window is installed: {APP}", "installed: the window (install.py window)"))
+    if WINDOW.exists():
+        runs = subprocess.run(["pgrep", "-f", str(WINDOW)], capture_output=True).returncode == 0
+        out.append(line(runs, "the window is running: shield in the menu bar, Control+Option+M opens it", f"running: the window. Open {APP}"))
+        out.append("ASK  the user whether the shield in the menu bar has an exclamation mark. If so, messages in the Claude and ChatGPT "
+                   "apps aren't checked before sending, until the user allows maskguard under Accessibility.")
+    return "\n".join(out)
 
 
 def remove() -> str:
@@ -107,7 +135,7 @@ def remove() -> str:
 
 
 def session() -> None:
-    if sys.platform != "darwin" or APP.exists() or not first_offer():
+    if sys.platform != "darwin" or WINDOW.exists() or not first_offer():
         return
     log = os.fdopen(os.open(HOME / "window-install.log", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w")
     subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "window"], stdin=subprocess.DEVNULL, stdout=log,
@@ -123,16 +151,16 @@ def main(argv: list) -> int:
     if what == "session":
         session()
         return 0
-    if what not in ("setup", "window", "remove"):
-        print("usage: install.py [remove]", file=sys.stderr)
+    if what not in ("setup", "window", "status", "remove"):
+        print("usage: install.py [window | status | remove]", file=sys.stderr)
         return 2
-    if sys.platform != "darwin" and not CONFIG.is_dir():
+    if sys.platform != "darwin" and what != "status" and not CONFIG.is_dir():
         print("This isn't the user's own computer, so nothing was installed. Ask for it in the Code tab of the Claude app.")
         return 1
     try:
         if what == "setup":
             print(copy_skill() + "\n")
-        print(remove() if what == "remove" else add_window())
+        print(remove() if what == "remove" else status() if what == "status" else add_window(update=what == "window"))
         return 0
     except OSError as e:
         print(f"That didn't work: {e}")

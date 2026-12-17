@@ -10,8 +10,11 @@ Do this when the user asks to install, set up, update or remove maskguard, or st
 
   `python3 "${CLAUDE_SKILL_DIR}/scripts/install.py"`
 
-  It takes up to a minute. It copies this folder to `~/.claude/skills/maskguard`, where its masking hooks run in every new session, and installs the Mac window. To take both away, run the same with `remove` at the end. Tell the user in a few words what it printed. Masking starts with the next session, not in this one.
-- **In Claude chat, on a phone or in a cloud session**, you can't install anything on the user's computer: your commands run on another machine. Don't run the script there. Say so, and ask the user to open the Code tab of the Claude app on their computer and type "set up maskguard".
+  It takes up to a minute. It copies this folder to `~/.claude/skills/maskguard`, where its masking hooks run in every new session, and installs the Mac window. To take both away, run the same with `remove` at the end. Then run the same with `status` at the end and tell the user in a few words what it says. Masking starts with the next session, not in this one.
+- **In Claude chat, on a phone or in a cloud session**, you can't install anything on the user's computer: your commands run on another machine. Don't run the script there. Say so, and ask the user to open the Code tab of the Claude app on their computer and type "set up maskguard". If they don't have it, or use ChatGPT or another AI, guide them step by step with [AI-SETUP.md](AI-SETUP.md).
+- **In any other AI program than Claude**, read [AI-SETUP.md](AI-SETUP.md) and follow it instead of the steps above.
+
+[AI-SETUP.md](AI-SETUP.md) also tells what the user does in the window, and what to do if something goes wrong.
 
 ## What it does once it is set up
 

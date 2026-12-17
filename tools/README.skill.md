@@ -18,6 +18,14 @@ Then start a new session in the Code tab. Masking is on from the first message, 
 
 **Or through your Claude account:** upload the zip as a skill, open the Code tab and type "set up maskguard". An uploaded skill can't run anything by itself, so this one step is needed. It copies the skill to the folder above and installs the window.
 
+**Or let your AI help.** Paste this into ChatGPT, Claude or another AI:
+
+> Help me set up maskguard on my computer, step by step. Follow these instructions: https://raw.githubusercontent.com/niiutaa/maskguard/main/skill-edition/AI-SETUP.md
+
+If it can't open links, attach the file [AI-SETUP.md](AI-SETUP.md). An AI with a terminal on your computer, such as Claude Code or Codex, can install it for you; one that only chats tells you what to do.
+
+**Only the window, without Claude Code:** unzip it anywhere and run `python3 maskguard/scripts/install.py window`. Run that again after an update.
+
 **To update,** download the new zip and do the same again, then start a new session. `/maskguard:window` updates the window; macOS then asks for its permission again.
 
 ## What it needs

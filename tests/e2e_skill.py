@@ -117,16 +117,30 @@ def main() -> int:
 
         # 3. somebody who has the plugin, or another skill of that name
         d, env = machine("has-plugin")
-        (d / "Apps/maskguard.app").mkdir(parents=True)  # a window they already allowed to check messages
+        window = d / "Apps/maskguard.app/Contents/MacOS/maskguard"  # one they already allowed to check messages
+        window.parent.mkdir(parents=True)
+        window.write_text("theirs")
         (d / "cfg/settings.json").write_text(json.dumps({"enabledPlugins": {"maskguard@maskguard": True}}))
         r = installer(env, up)
         check("with the plugin: no second copy, and the window isn't rebuilt", "already installed" in r.stdout
-              and not (d / "cfg/skills/maskguard").exists() and not list((d / "Apps/maskguard.app").iterdir()))
+              and not (d / "cfg/skills/maskguard").exists() and window.read_text() == "theirs")
         (d / "cfg/settings.json").unlink()
         (d / "cfg/skills/maskguard").mkdir()
         (d / "cfg/skills/maskguard/SKILL.md").write_text("theirs")
         r = installer(env, up)
         check("another skill of that name is left alone", r.returncode == 1 and (d / "cfg/skills/maskguard/SKILL.md").read_text() == "theirs")
+
+        # 4. ChatGPT or another AI: only the window, no Claude Code
+        d, env = machine("window-only")
+        shutil.rmtree(d / "cfg")
+        check("window only: status says what is missing", installer(env, up, "status").stdout.count("NOT  ") == 2)
+        (d / "Apps/maskguard.app/Contents/MacOS").mkdir(parents=True)  # the simpler app, made without Apple's tools
+        check("window only: status names the simpler app", "xcode-select --install" in installer(env, up, "status").stdout)
+        r = installer(env, up, "window")
+        check("window only: the simpler app is replaced, Claude's folder isn't made", r.returncode == 0
+              and (d / "Apps/maskguard.app/Contents/MacOS/maskguard").exists() and not (d / "cfg").exists())
+        said = installer(env, up, "status").stdout
+        check("window only: status sees it, and that it isn't running", "OK   the window is installed" in said and "NOT  running" in said)
     finally:
         api.shutdown()
         sys.path.insert(0, str(REPO / "src"))
