@@ -27,6 +27,8 @@ It works in four places:
 /plugin install maskguard@maskguard
 ```
 
+**Plugin or skill?** Use the plugin, as above: it's the main version, and Claude can update it for you. The same program also comes as a [skill](https://github.com/niiutaa/maskguard/tree/main/skill-edition), a zip for people who prefer one or can't add a marketplace; it installs the Mac window by itself. Don't install both.
+
 A directory edition, for the Claude plugin directory, is built from this repository into `directory-edition/` (`python3 tools/build_directory_edition.py`). It has the same Code-tab masking, without the terminal proxy.
 
 That's all. Start a new session in the Code tab and maskguard is on. `/maskguard:status` shows what it has hidden so far; `/maskguard:help` lists the commands.
