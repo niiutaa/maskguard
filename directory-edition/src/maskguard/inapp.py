@@ -31,7 +31,7 @@ from . import placeholder as ph
 from .detectors import ORDER, Engine
 from .detectors.base import Span, resolve
 from .filemask import CHAT_SESSION, FILES_SESSION
-from .vault import CHAT_FIRST, FILES_FIRST, Vault
+from .vault import CHAT_FIRST, FILES_FIRST, HANDOFF_FIRST, Vault
 
 IDLE_EXIT_SECONDS = 24 * 3600
 MAX_REQUEST = 32 * 1024 * 1024
@@ -74,6 +74,9 @@ class Session:
         self.saved_version = 0
         self.stats = {"prompts_blocked": 0, "tool_outputs_masked": 0, "tool_inputs_restored": 0,
                       "values_masked": 0}
+
+
+HANDOFF_SESSION = "handoff"  # values that one session passed to another
 
 
 class BusinessLost(Exception):
@@ -235,6 +238,34 @@ class State:
 
         return walk(obj), count
 
+    # -- passing values to another session ----------------------------------
+    def hand_off(self, s: Session, obj):
+        """Text for another session: Claude reads it there, where this session's placeholders mean nothing and real values
+        would be stopped with nobody there to press Enter.  Each gets a number that only the hook of that session resolves."""
+        shared = self.session(HANDOFF_SESSION)
+
+        def repl(m: re.Match) -> str:
+            c = ph.canonical(m)
+            v = s.vault.own_value(c)
+            return m.group() if v is None else shared.vault.handoff_for(v, c[2:].rsplit("_", 1)[0])
+
+        out = walk_strings(obj, lambda t: ph.TOLERANT_RE.sub(repl, t))
+        self.persist(HANDOFF_SESSION, shared)
+        return out
+
+    def receive(self, sid: str, s: Session, text: str) -> None:
+        """Values handed to this session.  Only from its prompts: a web page or a file can't claim one."""
+        found = {c for m in ph.TOLERANT_RE.finditer(text) if int(m.group(2)) >= HANDOFF_FIRST
+                 and s.vault.own_value(c := ph.canonical(m)) is None}
+        if not found:
+            return
+        shared = self.session(HANDOFF_SESSION).vault
+        for c in found:
+            v = shared.own_value(c)
+            if v is not None:
+                s.vault.adopt(c, v)
+        self.persist(sid, s)
+
     def unknown_placeholders(self, s: Session, obj) -> list[str]:
         found = set()
 
@@ -292,6 +323,12 @@ class State:
             if op == "forget":
                 sids = (list(set(self.sessions) | set(self.store.sessions() if self.store else {}))
                         if req.get("all") else [req.get("session", "")])
+                if not req.get("all") and sids[0]:  # also what this session passed on
+                    given = [v for _, v in self.session(sids[0]).vault.items()]
+                    shared = self.session(HANDOFF_SESSION)
+                    if given and len(shared.vault):
+                        shared.vault.drop(given)
+                        self.persist(HANDOFF_SESSION, shared)
                 for sid in sids:
                     self.sessions.pop(sid, None)
                     if self.store is not None:
@@ -318,6 +355,7 @@ class State:
                 f = s.vault.figures
                 return {"ok": True, "on": bool(f and f.on), "used": f is not None, "figures": len(f.issued) if f else 0}
             if op == "mask_prompt":
+                self.receive(req.get("session", ""), s, req["text"])
                 masked, items = self.mask_text(s, req["text"], "user_text")
                 if items:
                     s.stats["prompts_blocked"] += 1
@@ -343,6 +381,11 @@ class State:
                 unknown = self.unknown_placeholders(s, req["obj"])
                 f, tool, disguised = s.vault.figures, req.get("tool"), False
                 given = req["obj"]
+                if req.get("handoff") and isinstance(given, dict):  # the parts that another session's Claude reads
+                    texts = self.hand_off(s, {k: v for k, v in given.items() if k in req["handoff"]})
+                    rest = s.vault.unmask_obj({k: v for k, v in given.items() if k not in texts})
+                    obj = {k: texts[k] if k in texts else rest[k] for k in given}
+                    return {"ok": True, "obj": obj, "changed": obj != given, "unknown": unknown, "disguised": False}
                 if f is not None:
                     raw = json.dumps(given, ensure_ascii=False)
                     if tool != "Bash":

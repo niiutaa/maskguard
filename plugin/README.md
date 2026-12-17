@@ -55,6 +55,7 @@ Paste and send. Claude works with the placeholders; its reply shows the real val
 - **PDF, Word, Excel and PowerPoint files** that Claude opens with Read are replaced by their masked text. One that can't be checked, such as a scan, is refused.
 - **Files attached with `@`** skip Claude Code's tool hooks. If one holds private data or is a document, maskguard stops the prompt and gives you the same prompt without the `@`, so Claude opens the file the masked way.
 - **Tool calls** (edits, new files, shell commands) get the real values put back just before they run, so your files contain real data. Your normal permission prompts still appear.
+- **Text for another session** (when Claude starts a session or writes to one) keeps its placeholders, with long numbers that only maskguard on this computer can turn back. No private value is sent, and the other session isn't stopped by one.
 - **Claude's replies** show real values on your screen. The conversation itself, and what Claude sees, keep the placeholders.
 - **The same value always gets the same placeholder** for the whole session.
 

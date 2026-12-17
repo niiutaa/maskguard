@@ -62,8 +62,13 @@ SESSION_CONTEXT = (
 
 
 # Tools whose input is read by Claude itself (a helper agent shares this session's values, so it can use the placeholders).
-# Another session has its own hooks: a message to it gets the real values, which are masked there again.
 TO_CLAUDE = {"Agent", "Task", "Workflow", "SubagentHandback", "Skill", "ScheduleWakeup", "CronCreate"}
+
+
+# Another session has its own values, so this one's placeholders mean nothing there.  In the parts that its Claude reads,
+# each becomes one that maskguard resolves in that session (inapp.State.hand_off): no real value is sent.
+TO_SESSION = re.compile(r"(?:mcp__ccd_session(?:_mgmt)?__)?(?:start_session|hand_off_to_session|send_message|SendMessage)")
+SESSION_TEXT = ["prompt", "background", "title", "name", "message", "summary", "remaining_plan", "text", "content"]
 
 
 def business_mark(sid: str) -> Path:
@@ -247,12 +252,16 @@ def show(value: str, limit: int = 60) -> str:
     return v if len(v) <= limit else v[:limit - 1] + "…"
 
 
-def _rows(items: list[dict]) -> list[str]:
+def _rows(items: list[dict], masked: str | None = None) -> list[str]:
+    """What was hidden.  With the masked prompt: a value found only in the app's own note is named by its type, because the
+    app quotes this message in its next note to another session."""
     seen, rows = set(), []
     for it in items:
         if it["placeholder"] not in seen:
             seen.add(it["placeholder"])
-            rows.append(f"    •  {show(it['value'])}  →  🔒 {it['placeholder']}")
+            noted = masked is not None and it["placeholder"] not in masked
+            what = f"(in the app's note: {it['type'].replace('_', ' ').lower()})" if noted else show(it["value"])
+            rows.append(f"    •  {what}  →  🔒 {it['placeholder']}")
     return rows
 
 
@@ -293,7 +302,7 @@ def without_app_text(text: str) -> str:
 
 
 APP_NOTE_HIDDEN = ("The Claude app adds a note of its own to this message, and {} hidden value{} only there, not in your text.\n"
-                   "The note was left out, so what is ready to send is exactly what you wrote.")
+                   "The note was left out, so what is ready to send is exactly what you wrote. /maskguard:vault --reveal shows the value.")
 
 
 def blocked_prompt_message(masked: str, items: list[dict], copied: bool, files: list[str] = ()) -> str:
@@ -311,7 +320,7 @@ def blocked_prompt_message(masked: str, items: list[dict], copied: bool, files: 
         "",
         *([FILES_NOTE.format(", ".join(files)), ""] if files else []),
         *([APP_NOTE_HIDDEN.format(noted, " was" if noted == 1 else "s were"), ""] if noted else []),
-        *(["Hidden from Claude:", *_rows(items), ""] if items else []),
+        *(["Hidden from Claude:", *_rows(items, masked), ""] if items else []),
         "Claude's reply will show you the real values.",
         "Wrongly hidden?  /maskguard:allow \"text\"   ·   Missed one?  /maskguard:add-term \"text\"",
     ])
@@ -734,7 +743,8 @@ def main() -> None:
             sys.exit(0)
         try:
             r = call({"op": "unmask_obj", "session": sid, "obj": tool_input,
-                      "tool": data.get("tool_name"), "call": data.get("tool_use_id")})
+                      "tool": data.get("tool_name"), "call": data.get("tool_use_id"),
+                      **({"handoff": SESSION_TEXT} if TO_SESSION.fullmatch(data.get("tool_name") or "") else {})})
         except (Unavailable, OSError, ValueError) as e:
             emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                          "permissionDecisionReason": f"maskguard could not restore the real "

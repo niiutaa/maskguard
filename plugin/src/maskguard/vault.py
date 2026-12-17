@@ -22,6 +22,8 @@ from . import placeholder as ph
 CHAT_FIRST = 1001  # Claude chat numbers from here, so <<EMAIL_1001>> can't be mistaken for a Code session's <<EMAIL_1>>
 FILES_FIRST = 50001  # and files Claude opens through the lite plugin from here
 
+HANDOFF_FIRST = 900_000_000  # values passed to another session: a random number from here, so that no text can guess one
+
 APP_SESSION = re.compile(r"local_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
@@ -65,6 +67,33 @@ class Vault:
     def lookup(self, placeholder: str) -> str | None:
         v = self._by_ph.get(placeholder)
         return self.figures.shown(placeholder) if v is None and self.figures else v
+
+    def handoff_for(self, value: str, type_: str) -> str:
+        """A placeholder that another session can resolve (State.hand_off)."""
+        with self._lock:
+            p = self._by_value.get(value)
+            while p is None or self._by_ph.get(p, value) != value:
+                p = ph.make(ph.sanitize_type(type_), HANDOFF_FIRST + secrets.randbelow(HANDOFF_FIRST // 10))
+            if value not in self._by_value:
+                self.adopt(p, value)
+            return p
+
+    def adopt(self, placeholder: str, value: str) -> None:
+        with self._lock:
+            self._by_ph[placeholder] = value
+            self._by_value.setdefault(value, placeholder)
+            self.version += 1
+
+    def drop(self, values) -> None:
+        with self._lock:
+            values = set(values)
+            self._by_ph = {p: v for p, v in self._by_ph.items() if v not in values}
+            self._by_value = {v: p for v, p in self._by_value.items() if v not in values}
+            self.version += 1
+
+    def own_value(self, placeholder: str) -> str | None:
+        """Like lookup, without business mode's amounts."""
+        return self._by_ph.get(placeholder)
 
     def type_of(self, value: str) -> str | None:
         p = self._by_value.get(value)

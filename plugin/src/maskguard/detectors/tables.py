@@ -12,6 +12,7 @@ import re
 from collections.abc import Iterator
 
 from .more import CHECKS, NOT_PEOPLE, NOT_WORDS
+from .patterns import NOT_LOGIN
 
 PRE = r"(?:[^ ]+ ){0,2}"
 # Headings over people's names.  SINGLE: one word is enough.  BARE: too general without another personal column.
@@ -337,6 +338,8 @@ def _named_values(t: str) -> Iterator[tuple[int, int, str]]:
                     break
             elif not quote and value.isalpha() and (short == "pass" or (end < b and re.fullmatch("[a-z]+ pass", short))):
                 break  # "First pass: …"
+            elif field[1] == "f_user" and kind == "text" and value.isalpha() and NOT_LOGIN.match(t, end):
+                break  # "Login: Acme account"
             elif (_is_id(value) if not field[1] else FIELD_CHECKS[field[1]](value, kind)):
                 yield a, end, field[0]
                 break

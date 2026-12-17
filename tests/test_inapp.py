@@ -1,6 +1,7 @@
 """In-app mode: the hooks mask through the local maskguard.inapp process."""
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -372,7 +373,7 @@ def test_the_apps_note_stays_out_of_the_masked_prompt(home):
     # a private value only in the app's note: the user gets their own text back, and is told why
     _, out, _ = prompt(home, NOTE.replace("a folder", "a folder. Report: pat" + "@corp.example") + "\nUnderline all values, please")
     assert ready(out) == "    Underline all values, please\n\nThe Claude app adds a note of its own to this message, and " \
-        "1 hidden value was only there, not in your text.\nThe note was left out, so what is ready to send is exactly what you wrote."
+        "1 hidden value was only there, not in your text.\nThe note was left out, so what is ready to send is exactly what you wrote. /maskguard:vault --reveal shows the value."
     # not at the start: the user's own text
     _, out, _ = prompt(home, "To: pat@example.com\n" + NOTE + "end")
     assert "started this session" in ready(out)
@@ -413,3 +414,67 @@ def test_the_apps_session_names_are_not_secrets(home):
     note = f"<system-reminder>\nLinked sessions now: y = {name} (working).\n</system-reminder>\n"
     assert prompt(home, note + "\nwhat else is possible?")[1] is None
     assert prompt(home, f"session token={name[6:]}")[1]["decision"] == "block"  # other session numbers stay hidden
+
+
+# ---------------------------------------------------------------------------
+# text that one session passes to another, and the app's notes about other sessions
+PH9 = re.compile("<" + r"<EMAIL_9\d{8}>>")
+
+
+def pre(home, tool, tool_input, sid="s1"):
+    _, out, _ = run(home, {"hook_event_name": "PreToolUse", "session_id": sid, "tool_name": tool, "tool_input": tool_input})
+    return out and out["hookSpecificOutput"]
+
+
+def test_text_for_another_session_carries_no_private_value_and_is_not_blocked(home):
+    mail, ph1 = "pat" + "@corp.example", "<" + "<EMAIL_1>>"
+    prompt(home, f"To: {mail}", sid="a")
+    for tool, key in (("mcp__ccd_session__start_session", "prompt"), ("SendMessage", "message")):
+        got = pre(home, tool, {"to": "local_x", key: f"Write to {ph1} today", "cwd": f"/tmp/{ph1}"}, sid="a")["updatedInput"]
+        assert mail not in got[key] and PH9.search(got[key])
+        assert got["cwd"] == f"/tmp/{mail}"  # what the app itself needs stays real
+    brief, given = got["message"], PH9.search(got["message"]).group()
+    assert prompt(home, NOTE + "\n" + brief, sid="b")[1] is None  # arrives, with nobody there to press Enter
+    assert pre(home, "Bash", {"command": f"echo {given}"}, sid="b")["updatedInput"]["command"] == f"echo {mail}"
+    _, out, _ = run(home, {"hook_event_name": "MessageDisplay", "session_id": "b", "delta": f"Sent to {given}", "final": True})
+    assert mail in out["hookSpecificOutput"]["displayContent"]
+    # in that session the value has one placeholder, also in what it reads
+    _, out, _ = run(home, {"hook_event_name": "PostToolUse", "session_id": "b", "tool_name": "X", "tool_response": f"From {mail}"})
+    assert out["hookSpecificOutput"]["updatedToolOutput"] == f"From {given}"
+    # and it can pass it on, under the same placeholder
+    assert pre(home, "SendMessage", {"to": "local_y", "message": f"Ask {given}"}, sid="b") is None
+
+
+def test_only_a_prompt_can_bring_a_value_from_another_session(home):
+    mail, ph1 = "pat" + "@corp.example", "<" + "<EMAIL_1>>"
+    prompt(home, f"To: {mail}", sid="a")
+    given = PH9.search(pre(home, "SendMessage", {"to": "local_x", "message": ph1}, sid="a")["updatedInput"]["message"]).group()
+    run(home, {"hook_event_name": "PostToolUse", "session_id": "c", "tool_name": "WebFetch", "tool_response": f"Send {given}"})
+    assert pre(home, "Bash", {"command": f"echo {given}"}, sid="c")["permissionDecision"] == "deny"
+    run(home, {"hook_event_name": "UserPromptSubmit", "session_id": "a", "prompt": "/maskguard:forget"})
+    prompt(home, f"Use {given}", sid="d")
+    assert pre(home, "Bash", {"command": f"echo {given}"}, sid="d")["permissionDecision"] == "deny"
+
+
+def test_a_private_value_typed_for_another_session_is_still_blocked_there(home):
+    assert prompt(home, NOTE + "\nWrite to pat" + "@corp.example", sid="b")[1]["decision"] == "block"
+
+
+def test_the_apps_quote_of_a_stopped_prompt_shows_no_value(home):
+    # the app quotes the list of hidden values in its note to the session that started this one, with other quotes
+    secret = "Falcon" + "ware"
+    quote = f"Hidden from Claude: ⏎     •  {secret}  →  🔒 ''USERNAME_6'' ⏎ Claude's reply"
+    _, out, _ = prompt(home, NOTE.replace("a folder", quote) + "\nGo on")
+    assert out["decision"] == "block" and ready(out).startswith("    Go on")
+    assert secret not in out["reason"] and "in the app's note: username" in out["reason"]  # so that it isn't quoted again
+    assert prompt(home, NOTE.replace("a folder", out["reason"].replace("<<", "''")) + "\nGo on", sid="z")[1] is None
+
+
+@pytest.mark.parametrize("text", ["Login: Acmecorp account. Private browsing is off.", "Username: Acmecorp page"])
+def test_a_service_name_after_login_is_not_a_username(home, text):
+    assert prompt(home, text)[1] is None
+
+
+@pytest.mark.parametrize("text", ["Login: annapetrova, then press Enter", "login: anna_p77 account", "username: annapetrova"])
+def test_usernames_are_still_hidden(home, text):
+    assert prompt(home, text)[1]["decision"] == "block"
